@@ -652,3 +652,165 @@ async function responderChatDeterministico(
   return resultado;
 }
 module.exports = { responderChat: responderChatDeterministico };
+
+// Visao de foto + pesquisa 2026-12-30 (relatorio da
+// Turquesa, "pode" do pai): foto anexada vai no campo foto
+// do corpo da porta cliente, no formato exato dela
+// (data URI), junto de mensagem/nivel/contexto_onix/
+// historico. Pesquisa nao tem flag: a propria mensagem
+// dispara na Casa. A resposta devolve foto_recebida e
+// pesquisa {estado,consulta,fontes} pra tela mostrar.
+// Foto nao entra no historico guardado: so a pergunta
+// marcada "[foto] ...", sem base64 no Mongo.
+const FOTO_TETO_CARACTERES = 6_000_000;
+function validarFoto(foto) {
+  if (foto === undefined || foto === null || foto === "") return null;
+  const texto = String(foto);
+  const achado = texto.match(
+    /^data:image\/(png|jpe?g|webp|gif|heic|heif);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!achado)
+    return { erro: "foto em formato que nao aceito: manda png, jpg, webp, gif, heic ou heif" };
+  if (texto.length > FOTO_TETO_CARACTERES)
+    return { erro: "foto grande demais pra porta (teto honesto de 6 milhoes de caracteres); a tela comprime antes de mandar" };
+  return { foto: texto };
+}
+// Nova versao da chamada a Casa, com foto opcional no corpo
+// e espera de 90s (pesquisa e foto demoram mais que papo).
+async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const caminho = process.env.CASA_CHAT_CAMINHO ||
+    "/cliente/diamante-black/conversar";
+  const espera = Number(process.env.CASA_CHAT_TIMEOUT_MS) || 90000;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), espera);
+  try {
+    const corpo = {
+      mensagem: pergunta,
+      nivel,
+      contexto_onix: (trechos || []).slice(0, 6).map((t) => ({
+        titulo: t.titulo, trecho: String(t.trecho || "").slice(0, 2000),
+        ordem: t.ordem, nivel: t.nivel || nivel,
+      })),
+      historico: historicoLimpo(historico),
+    };
+    if (foto) corpo.foto = foto;
+    const resposta = await fetch(base.replace(/\/+$/, "") + caminho, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-diamante-black-key": chave,
+      },
+      body: JSON.stringify(corpo),
+      signal: controle.signal,
+    });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || dados.ok === false)
+      throw new Error(dados.erro || ("Casa respondeu " + resposta.status));
+    if (!dados.resposta) throw new Error("Casa respondeu sem texto");
+    return dados;
+  } catch (erro) {
+    if (erro.name === "AbortError")
+      throw new Error("cerebro nao respondeu em " + Math.round(espera / 1000) + "s");
+    throw erro;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+function pesquisaLimpa(pesquisa) {
+  if (!pesquisa || typeof pesquisa !== "object") return null;
+  const fontes = Array.isArray(pesquisa.fontes)
+    ? pesquisa.fontes.slice(0, 5).map((f) => ({
+        titulo: String((f && f.titulo) || "").slice(0, 300),
+        url: String((f && f.url) || "").slice(0, 1000),
+        trecho: String((f && f.trecho) || "").slice(0, 500),
+      })).filter((f) => f.url)
+    : [];
+  return {
+    estado: String(pesquisa.estado || "nao-pedida"),
+    consulta: pesquisa.consulta ? String(pesquisa.consulta).slice(0, 300) : null,
+    fontes,
+  };
+}
+// Nova versao: alem do que ja voltava, foto_recebida e
+// pesquisa passam pra tela sem reescrever fonte nem link.
+function respostaDoCerebro(dados, reserva) {
+  return {
+    ...reserva,
+    resposta: String(dados.resposta),
+    cerebro_ligado: true,
+    cerebro: dados.cerebro || null,
+    pedacos_usados: Array.isArray(dados.pedacos_usados)
+      ? dados.pedacos_usados.length : reserva.pedacos_usados,
+    pedacos_casa: dados.pedacos_usados || [],
+    inventario: dados.inventario ?? null,
+    busca_conjunta: dados.busca_conjunta || null,
+    foto_recebida: dados.foto_recebida === true,
+    pesquisa: pesquisaLimpa(dados.pesquisa),
+  };
+}
+async function responderChatVisao(
+  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  const validacao = validarFoto(fotoBruta);
+  if (validacao && validacao.erro) return { erro: validacao.erro };
+  const foto = validacao ? validacao.foto : null;
+  if (!foto)
+    return responderChatDeterministico(
+      armario, pergunta, nivel, historicoPassado);
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (texto && SEGREDO.test(texto))
+    return { erro: "segredo nao vai no chat nem para o cerebro" };
+  let guardadas = [];
+  try { guardadas = await armario.historicoChat(nivel); }
+  catch { guardadas = []; }
+  const historico = guardadas.length
+    ? historicoParaCasa(guardadas) : historicoPassado;
+  const achados = texto
+    ? (await armario.buscarInteiro(texto, nivel, 6)).achados : [];
+  const documentos = [...new Set(achados.map((a) => a.titulo))];
+  const trechos = achados.map((a) => ({
+    titulo: a.titulo, trecho: a.trecho, ordem: a.ordem, nivel: a.nivel,
+  }));
+  const reserva = {
+    pedacos_usados: achados.length, documentos_usados: documentos,
+    foto_enviada: true,
+  };
+  let resultado = null, falha = null;
+  try {
+    const dados = await chamarCerebroCasa(
+      texto, trechos, nivel, historico, foto);
+    if (dados) resultado = respostaDoCerebro(dados, reserva);
+  } catch (erro) { falha = erro.message; }
+  if (!resultado) {
+    resultado = {
+      ...reserva, cerebro_ligado: false, foto_recebida: false,
+      pesquisa: null,
+      resposta: (falha
+        ? "O cérebro da Casa falhou agora (" + falha + "), então ele não viu a foto. "
+        : "Ainda sem cérebro ligado aqui, então não consigo ver a foto. ") +
+        "Sem fingir que vi: manda de novo quando o cérebro estiver de pé" +
+        (achados.length
+          ? ", e estes são os trechos do armário sobre a pergunta:\n\n" +
+            achados.map((a, i) => (i + 1) + ". De " +
+              nomeBonito(a.titulo) + ": " +
+              a.trecho.replace(/\s+/g, " ").trim()).join("\n\n")
+          : "."),
+    };
+  }
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: "[foto] " + (texto || "O que voce ve nessa foto?"),
+      resposta: resultado.resposta, nivel,
+      origem: resultado.cerebro_ligado
+        ? "cerebro_casa" : "fallback_honesto",
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+module.exports = { responderChat: responderChatVisao };

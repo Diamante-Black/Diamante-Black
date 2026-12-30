@@ -176,3 +176,38 @@ final do livro, segredo barrado, correção virando regra, estado.
 - Prova: `node testes/teste-contagem.js` — 11 provas
   locais (cérebro falso teimoso nem é chamado na
   contagem), mais as antigas inteiras.
+
+## Visão de foto + pesquisa (2026-12-30)
+
+- Relatório da Turquesa: pesquisa na internet e visão de
+  foto ligadas e provadas na Casa, nas duas portas (aba do
+  PWA e porta cliente). Com o "pode" do pai, o chat da casa
+  do Ônix plugou a visão.
+- Tela: campo "Foto pra ele ver" no Chat de teste, prévia
+  pequena, botão de tirar a foto. A foto é comprimida no
+  navegador antes de mandar (canvas, largura máxima 1200,
+  JPEG), pra caber folgada no corpo de 8 MB da Casa. Caixa
+  limpa no envio, foto limpa depois do sucesso; em erro,
+  pergunta e foto voltam. Espera mostra "Olhando a foto..."
+  ou "Pesquisando na internet...".
+- Servidor: `POST /chat` aceita `foto` (data URI png, jpg,
+  webp, gif, heic, heif) com teto honesto de 6 milhões de
+  caracteres e repassa no campo `foto` do corpo exato da
+  Turquesa, junto de mensagem, nível, `contexto_onix` e
+  histórico. Mensagem vazia com foto é aceita. Sem cérebro
+  ligado, fallback honesto dizendo que não consegue ver a
+  foto, sem fingir. Foto não entra no histórico guardado:
+  só a pergunta marcada "[foto] ...", sem base64 no Mongo.
+- Resposta na tela: "viu a foto" quando `foto_recebida`
+  volta true; foto mandada e false vira aviso honesto de
+  que ela não entrou. Pesquisa com estado ok mostra
+  "Pesquisou na internet, N fonte(s)" com título e link
+  clicável exatamente como vieram; sem resultado ou falha
+  mostra o estado honesto; papo normal não mostra nada.
+  Pesquisa continua sem flag: a própria mensagem dispara.
+- Sem variável nova e sem valor de chave em lugar nenhum.
+  Prova: `node testes/teste-visao.js` — 9 provas locais
+  (foto no formato exato, foto_recebida e pesquisa lidos,
+  mensagem vazia com foto, formato/tamanho barrados, foto
+  fora do histórico, fallback honesto, 401 sem chave),
+  mais as antigas inteiras.

@@ -200,6 +200,19 @@ const servidor = http.createServer(async (req, res) => {
       });
       return res.end(imagem.dados);
     }
+    // Visao de foto 2026-12-30: /chat aceita foto (data URI)
+    // com corpo maior, dentro do teto de 8 MB da porta da
+    // Casa; mensagem vazia com foto e aceita.
+    if (req.method === "POST" && url.pathname === "/chat") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const corpo = await lerCorpoFoto(req);
+      const nivel = nivelPedido(req, corpo.nivel);
+      const resultado = await responderChat(
+        armario, corpo.pergunta || corpo.mensagem || "", nivel,
+        corpo.historico, corpo.foto);
+      return responder(res, resultado.erro ? 400 : 200, resultado);
+    }
     // Ajuste Turquesa: /chat aceita historico e x-diamante-nivel.
     if (req.method === "POST" && url.pathname === "/chat") {
       if (!ehAdmin(req) && !ehLigacao(req))
@@ -258,3 +271,24 @@ if (require.main === module) {
     });
 }
 module.exports = { servidor, armario };
+
+// Visao de foto 2026-12-30: leitura do corpo do /chat com
+// teto maior (foto comprimida na tela entra folgada), sem
+// passar do corpo de 8 MB que a porta da Casa aceita.
+function lerCorpoFoto(req) {
+  return new Promise((resolve, reject) => {
+    let dados = "";
+    req.on("data", (p) => {
+      dados += p;
+      if (dados.length > 8_500_000) {
+        reject(new Error("corpo grande demais pra porta do chat"));
+        req.destroy();
+      }
+    });
+    req.on("end", () => {
+      try { resolve(dados ? JSON.parse(dados) : {}); }
+      catch { reject(new Error("json invalido")); }
+    });
+    req.on("error", reject);
+  });
+}
