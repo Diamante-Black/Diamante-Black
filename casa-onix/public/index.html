@@ -73,6 +73,8 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <input id="chave" type="password" placeholder="Chave da casa do Ônix">
 <button onclick="salvarChave()">Salvar chave</button>
 <p id="recado-chave"></p>
+<button onclick="testarDuasGemini()">✨ Testar as duas Gemini</button>
+<p id="recado-gemini" style="white-space:pre-wrap"></p>
 <button class="discreto" onclick="apagarChave()">Apagar chave salva</button>
 <button class="discreto" onclick="sair()">Sair</button>
 </section>
@@ -910,6 +912,37 @@ async function desparearWhats(){
   const status=document.getElementById('whats-status');
   try{await chamarWhats('/whatsapp/desparear',{});verWhats();}
   catch(erro){status.textContent='Falha honesta: '+erro.message;}
+}
+// Botao das duas Gemini (toque final, 2026-12-30): chama
+// a porta admin com a chave ja salva no aparelho e mostra
+// primeira/segunda ok ou erro, organizado, sem valor de
+// chave nenhum na tela.
+async function testarDuasGemini(){
+  const recado=document.getElementById('recado-gemini');
+  const chave=document.getElementById('chave').value||
+    localStorage.getItem('chave-casa-onix')||'';
+  if(!chave){recado.textContent='Cola e salva a chave primeiro, pai.';return;}
+  recado.style.color='';
+  recado.textContent='Testando as duas Gemini, um instante...';
+  try{
+    const r=await fetch('/bibliotecario/teste',
+      {headers:{'x-onix-key':chave}});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.erro||'a porta nao respondeu');
+    const linha=(nome,resultado)=>{
+      if(!resultado)return '❌ '+nome+': sem resposta';
+      return (resultado.ok?'✅ ':'❌ ')+nome+': '+
+        (resultado.ok?'ok':'erro')+
+        (resultado.recado?' — '+resultado.recado:'');
+    };
+    recado.style.color=d.ok?'#9fe8b1':'#ffb3b3';
+    recado.textContent=
+      linha('Primeira Gemini',d.primeira)+'\n'+
+      linha('Segunda Gemini',d.segunda);
+  }catch(erro){
+    recado.style.color='#ffb3b3';
+    recado.textContent='Falha honesta: '+erro.message;
+  }
 }
 </script>
 </body>

@@ -913,3 +913,11 @@ verdes. Grupo continua desligado.
   cara de chave) continua barrado honesto.
 - Prova nova testes/teste-duas-gemini-codigo.js 12/12
   (chaves falsas locais); 39 suites verdes no total.
+
+## Botao testar as duas Gemini (2026-12-30)
+
+- Aba Chave ganhou o botao "Testar as duas Gemini":
+  chama GET /bibliotecario/teste com a chave ja salva
+  no aparelho e mostra primeira/segunda ok ou erro,
+  organizado em portugues simples, sem valor de chave.
+- Prova nova testes/teste-botao-gemini.js.
