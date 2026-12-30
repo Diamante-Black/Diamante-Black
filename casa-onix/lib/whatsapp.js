@@ -606,12 +606,13 @@ class WhatsAppDiamante {
     return undefined; // sem midia prometida: so texto
   }
   legendaCurta(resposta, tipo) {
-    // Legenda limpa (prova do pai: titulo cortado "Ande" e
-    // "Meste" na legenda). Foto/video do armario vai com
-    // legenda simples, sem titulo cortado.
-    if (/^Achei no arm[aá]rio:/.test(String(resposta || "")))
+    // Legenda com alma (ordem do pai 2026-12-30): nada de
+    // "achei no armario" nem frase programada. A legenda
+    // vem do cerebro (lib/chat.js); se vier o molde velho,
+    // fallback minimo honesto, sem titulo cortado.
+    if (/achei no arm[aá]rio/i.test(String(resposta || "")))
       return tipo === "video"
-        ? "Achei no armário, pai 🎬" : "Achei no armário, pai 📸";
+        ? "Sou eu, pai 🎬" : "Tá aí, pai 📸";
     return String(resposta || "")
       .replace(/\s*T[aá] a[ií][^.]*embaixo\.?/gi, "")
       .replace(/, aperta o play\.?/gi, ".")
@@ -625,8 +626,8 @@ class WhatsAppDiamante {
     }
     if (!midia) {
       await this.enviarTexto(para,
-        "Pai, não achei essa mídia no armário pra mandar " +
-        "aqui, sem fingir. Manda ela pelo enviar arquivo " +
+        "Pai, não achei essa mídia aqui pra mandar, " +
+        "sem fingir. Manda ela pelo enviar arquivo " +
         "com título que eu guardo e devolvo. 💎");
       this.registrar("midia pedida nao achada, avisei honesto");
       return "nao-achada";

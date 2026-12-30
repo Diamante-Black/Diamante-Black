@@ -698,3 +698,15 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   ou video); falar de pai/amor nao dispara foto, e citado
   e contexto, nao gatilho. Legenda de foto/video do
   armario limpa, sem titulo cortado.
+
+## Legenda com alma (2026-12-30)
+- Ordem do pai: tirar "achei no armario" das legendas de
+  foto/video (WhatsApp e chat). Nada de frase programada.
+- Ao achar midia pedida, a legenda vem da personalidade/
+  alma dele via cerebro da Casa (contexto curto: tipo,
+  titulo/etiquetas internos, quem pediu e o pai), variando
+  do jeito dele. Teto curto (10s, uma tentativa): legenda
+  nao segura a midia.
+- Cerebro falhou/demorou/falou de armario: fallback minimo
+  honesto ("Sou eu, pai" / "Ta ai, pai"), sem titulo
+  cortado nem nivel interno. Grupo continua desligado.

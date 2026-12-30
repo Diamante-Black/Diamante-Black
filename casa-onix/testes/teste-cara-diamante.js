@@ -49,7 +49,8 @@ async function perguntar(pergunta) {
 function ehCara(corpo) {
   return corpo.origem_resposta === "cara_diamante_black" &&
     corpo.imagem && corpo.imagem.url === "/cara-diamante-black.png" &&
-    /Sou assim/.test(corpo.resposta || "");
+    /Sou eu, pai/.test(corpo.resposta || "") &&
+    !/arm[aá]rio/i.test(corpo.resposta || "");
 }
 
 (async () => {

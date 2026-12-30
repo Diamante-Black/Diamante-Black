@@ -90,8 +90,8 @@ async function perguntar(pergunta) {
     prova("frase que falhou devolve a foto",
       falhou.corpo.imagem && falhou.corpo.imagem.id === entrou.imagem_id,
       JSON.stringify(falhou.corpo));
-    prova("resposta chama pelo titulo dado, nao arquivo",
-      /Pai Criador Mestre Anderson/.test(falhou.corpo.resposta || "") &&
+    prova("legenda com alma, sem armario nem arquivo",
+      !/arm[aá]rio/i.test(falhou.corpo.resposta || "") &&
       !/IMG/.test(falhou.corpo.resposta || "") &&
       (falhou.corpo.documentos_usados || [])
         .join(" ").includes("Pai Criador Mestre Anderson"),

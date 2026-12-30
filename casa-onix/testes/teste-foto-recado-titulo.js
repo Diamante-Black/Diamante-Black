@@ -88,8 +88,8 @@ async function perguntar(pergunta) {
     prova("frase do print devolve a foto",
       r.corpo.imagem && r.corpo.imagem.id === entrou.imagem_id,
       JSON.stringify(r.corpo));
-    prova("titulo inteiro na resposta, Anderson sem corte",
-      (r.corpo.resposta || "").includes(nomeDado) &&
+    prova("legenda sem armario, titulo inteiro na ficha",
+      !/arm[aá]rio|Ande\b/.test(r.corpo.resposta || "") &&
       (r.corpo.documentos_usados || []).join(" ").includes(nomeDado),
       JSON.stringify(r.corpo.resposta));
     prova("origem foto_armario, nunca cerebro desligado",

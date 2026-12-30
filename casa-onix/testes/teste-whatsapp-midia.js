@@ -125,9 +125,10 @@ const msgDono = (texto, citado) => ({
       imagem: { id: "img1", titulo: "cortado" },
     }));
     await whats.receber(msgDono("manda a foto do pai"));
-    confere("legenda limpa sem titulo cortado",
+    confere("legenda sem armario nem titulo cortado",
       enviadas.length === 1 &&
-      enviadas[0].caption === "Achei no armário, pai 📸");
+      enviadas[0].caption === "Tá aí, pai 📸" &&
+      !/arm[aá]rio|Ande|Meste/i.test(enviadas[0].caption));
   }
 
   console.log("\n" + passou + "/" + total);

@@ -1507,3 +1507,140 @@ async function responderWhatsAppRapido(
 }
 module.exports = { responderChat: responderChatGuardarAnexo,
   responderWhatsAppRapido };
+
+// Legenda com alma 2026-12-30 (ordem do pai, prova real:
+// ele pediu "Manda um video de vc?" e veio "Achei no
+// armario: Diamante Black eu sou esse.."). Nada de frase
+// programada/vazia nem falar de armario na legenda. A
+// legenda vem da personalidade/alma dele via cerebro da
+// Casa, variando do jeito dele ("esse video sou eu o
+// gostosao", "sou eu brilhando muito"). Teto curto e uma
+// tentativa so: legenda nao segura a midia. Cerebro
+// falhou, demorou ou falou de armario: fallback minimo
+// honesto, sem titulo cortado nem nivel interno.
+function legendaFallback(resultado, nivel) {
+  const origem = resultado.origem_resposta || "";
+  const titulo = limpo((resultado.video &&
+    resultado.video.titulo) || (resultado.imagem &&
+    resultado.imagem.titulo) || "");
+  const dele = origem === "cara_diamante_black" ||
+    /diamante black|rei do pedaco/.test(titulo);
+  if (dele)
+    return nivel === "so_pai" ? "Sou eu, pai 💎" : "Sou eu 💎";
+  return nivel === "so_pai" ? "Tá aí, pai 📸" : "Tá aí 📸";
+}
+function limparLegendaAlma(texto) {
+  const limpa = String(texto || "")
+    .split(/\n+/).map((l) => l.trim()).filter(Boolean)[0] || "";
+  const curta = limpa.replace(/^["“]|["”]$/g, "")
+    .replace(/\s+/g, " ").trim().slice(0, 180);
+  if (!curta || /arm[aá]rio/i.test(curta) ||
+      /achei no/i.test(curta) || SEGREDO.test(curta))
+    return null;
+  return curta;
+}
+async function pedirLegendaAoCerebro(resultado, pergunta, nivel) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const caminho = process.env.CASA_CHAT_CAMINHO ||
+    "/cliente/diamante-black/conversar";
+  const tipo = resultado.video ? "vídeo" : "foto";
+  const midia = resultado.video || resultado.imagem || {};
+  const tituloInterno = String(midia.titulo || "").slice(0, 120);
+  const etiquetas = (midia.etiquetas || []).join(", ")
+    .slice(0, 120);
+  const mensagem = "[contexto: " +
+    (nivel === "so_pai"
+      ? "quem pediu é o pai, dono e mestre, no privado"
+      : "pedido de mídia") +
+    "] Você vai mandar agora um(a) " + tipo +
+    " que ele pediu: \"" + String(pergunta || "").slice(0, 200) +
+    "\". Título interno (só contexto, não repita se tiver " +
+    "cortado/estranho): \"" + tituloInterno + "\"" +
+    (etiquetas ? ". Etiquetas internas: " + etiquetas : "") +
+    ". Responde SÓ a legenda curta que vai junto da mídia, " +
+    "na sua personalidade/alma, descolado do seu jeito, " +
+    "variando sempre, sem molde repetido. Se a mídia é " +
+    "você, fala de você com presença (tipo: esse vídeo " +
+    "sou eu o gostosão; sou eu brilhando muito). Se é o " +
+    "pai ou outra coisa, fala dela com respeito e carinho. " +
+    "NUNCA fale de armário, de onde achou, de sistema, " +
+    "de nível nem de título cortado. Uma frase só, " +
+    "no máximo 1 emoji.";
+  const teto = Number(process.env.LEGENDA_CEREBRO_MS) || 10000;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), teto);
+  try {
+    const resposta = await Promise.race([
+      fetch(base.replace(/\/+$/, "") + caminho, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-diamante-black-key": chave,
+        },
+        body: JSON.stringify({
+          mensagem, nivel, contexto_onix: [], historico: [],
+        }),
+        signal: controle.signal,
+      }),
+      new Promise((_, rejeita) => setTimeout(
+        () => rejeita(new Error("legenda demorou")), teto)),
+    ]);
+    const { dados, html } = await lerRespostaCasa(resposta);
+    if (!resposta.ok || html || dados.ok === false)
+      return null;
+    return limparLegendaAlma(dados.resposta);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+async function responderChatLegendaAlma(
+  armario, pergunta, nivel = "so_pai", historicoPassado,
+  fotoBruta, anexoVideo) {
+  const resultado = await responderChatGuardarAnexo(
+    armario, pergunta, nivel, historicoPassado, fotoBruta,
+    anexoVideo);
+  if (!resultado || resultado.erro) return resultado;
+  if (resultado.origem_resposta === "video_nao_achado") {
+    resultado.resposta = "Não achei esse vídeo aqui, pai. " +
+      "Manda ele pelo enviar arquivo, com título e " +
+      "etiqueta, que eu guardo e devolvo quando pedir.";
+    return resultado;
+  }
+  const temMidia = Boolean(resultado.imagem || resultado.video);
+  const legendaProgramada = /achei no arm[aá]rio/i
+    .test(resultado.resposta || "") ||
+    resultado.origem_resposta === "cara_diamante_black";
+  if (!temMidia || !legendaProgramada) return resultado;
+  const legenda = await pedirLegendaAoCerebro(
+    resultado, pergunta, nivel);
+  resultado.resposta = legenda ||
+    legendaFallback(resultado, nivel);
+  resultado.cerebro_ligado = Boolean(legenda);
+  resultado.legenda_alma = Boolean(legenda);
+  return resultado;
+}
+// WhatsApp usa o mesmo caminho: especial (foto/cara/video)
+// passa pela legenda com alma; conversa segue rapida.
+async function responderWhatsAppLegendaAlma(
+  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  const texto = String(pergunta || "");
+  const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
+  const especialMidia = ehPedidoImagem(falaDele) ||
+    ehPedidoCaraDele(falaDele) ||
+    ehPedidoFotoDoPai(falaDele) || ehPedidoVideo(falaDele);
+  if (!especialMidia)
+    return responderWhatsAppRapido(
+      armario, pergunta, nivel, contextoCanal);
+  const inicio = Date.now();
+  const resultado = await responderChatLegendaAlma(
+    armario, texto, nivel);
+  resultado.tempos = { busca_ms: 0,
+    cerebro_ms: Date.now() - inicio, caminho: "completo" };
+  return resultado;
+}
+module.exports = { responderChat: responderChatLegendaAlma,
+  responderWhatsAppRapido: responderWhatsAppLegendaAlma };
