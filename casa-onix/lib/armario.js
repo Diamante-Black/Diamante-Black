@@ -168,7 +168,24 @@ class Armario {
     const existente = this.db
       ? await this.col("imagens").findOne({ impressao_digital: dados.impressao_digital })
       : this.imagens.find((i) => i.impressao_digital === dados.impressao_digital);
-    if (existente) return { duplicado: true, imagem: fichaImagem(existente) };
+    if (existente) {
+      // Reenvio com titulo/etiquetas novos atualiza a ficha,
+      // sem duplicar a imagem nem apagar o que ja tinha.
+      const novas = (Array.isArray(dados.etiquetas) ? dados.etiquetas : [])
+        .map((e) => String(e).slice(0, 40));
+      const etiquetas = [...new Set([...(existente.etiquetas || []), ...novas])]
+        .slice(0, 12);
+      const titulo = dados.titulo_dado
+        ? String(dados.titulo_dado).slice(0, 120) : existente.titulo;
+      if (titulo !== existente.titulo ||
+          etiquetas.join() !== (existente.etiquetas || []).join()) {
+        existente.titulo = titulo;
+        existente.etiquetas = etiquetas;
+        if (this.db) await this.col("imagens").updateOne(
+          { id: existente.id }, { $set: { titulo, etiquetas } });
+      }
+      return { duplicado: true, imagem: fichaImagem(existente) };
+    }
     const imagem = {
       id: crypto.randomUUID(), titulo: String(dados.titulo || "sem titulo").slice(0, 120),
       fonte: String(dados.fonte || "").slice(0, 200),
@@ -259,7 +276,8 @@ class Armario {
     let melhor = null;
     const avaliar = (i) => {
       if ((NIVEIS[i.nivel] ?? 2) > teto) return;
-      const corpo = palavras([i.titulo, i.documento_titulo, i.origem,
+      const corpo = palavras([i.titulo, i.documento_titulo, i.origem, i.fonte,
+        (i.etiquetas || []).join(" "),
         i.pagina === 1 ? "capa pagina 1" : ""].join(" "));
       let pontos = termos.filter((t) => corpo.includes(t)).length;
       if (termos.includes("capa") && i.pagina === 1) pontos += 3;

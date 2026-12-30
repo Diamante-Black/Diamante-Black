@@ -211,3 +211,23 @@ final do livro, segredo barrado, correção virando regra, estado.
   mensagem vazia com foto, formato/tamanho barrados, foto
   fora do histórico, fallback honesto, 401 sem chave),
   mais as antigas inteiras.
+
+## Título e etiquetas no enviar arquivo (2026-12-30)
+
+- Furo achado pelo pai no Poco: não dava pra pôr etiqueta
+  na imagem enviada. Agora o cartão de enviar arquivo tem
+  campos Título (opcional) e Etiquetas (opcional,
+  separadas por vírgula), digitados antes de enviar.
+- Valem pra imagem solta, PDF, TXT e ZIP (no ZIP, etiqueta
+  extra dos documentos de dentro, sem trocar o nome
+  interno de cada um). Sem título, continua nome do
+  arquivo como antes.
+- Título/etiquetas guardam na ficha da imagem/documento
+  no Mongo e voltam em `GET /imagens` e `GET /documentos`.
+  Reenviar a mesma foto com título/etiquetas novos
+  atualiza a ficha sem duplicar a imagem.
+- Chat devolve foto pelo nome: "manda a foto do seu pai
+  criador" acha imagem solta por título/etiqueta,
+  respeitando nível, sem frase exata.
+- Prova: `node testes/teste-etiqueta-imagem.js` — 7
+  provas locais, mais as antigas inteiras.

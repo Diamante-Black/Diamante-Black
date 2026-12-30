@@ -36,6 +36,8 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button onclick="alimentar()">Alimentar</button>
 <input id="pergunta" placeholder="Pergunta para buscar no armário">
 <button onclick="buscar()">Buscar</button>
+<input id="arquivo-titulo" placeholder="Título do arquivo (opcional) Ex.: Pai criador Anderson">
+<input id="arquivo-etiquetas" placeholder="Etiquetas (opcional, separadas por vírgula) Ex.: pai, criador">
 <input id="arquivo" type="file" accept=".pdf,.txt,.md,.json,.csv,.zip,.jpg,.jpeg,.png,.webp,.gif">
 <button onclick="enviarArquivo()">Enviar arquivo (sem teto)</button>
 <p id="recado-arquivo"></p>
@@ -94,13 +96,17 @@ const recadoArquivo=document.getElementById('recado-arquivo');
 async function enviarArquivo(){
   const arquivo=document.getElementById('arquivo').files[0];
   const chave=document.getElementById('chave').value;
+  const tituloArquivo=document.getElementById('arquivo-titulo').value.trim();
+  const etiquetasArquivo=document.getElementById('arquivo-etiquetas').value
+    .split(',').map(e=>e.trim()).filter(Boolean);
   if(!arquivo){recadoArquivo.textContent='Escolhe um arquivo primeiro';return;}
   if(!chave){recadoArquivo.textContent='Cola e salva a chave primeiro';return;}
   try{
     recadoArquivo.textContent='Começando o envio de '+arquivo.name+'...';
     const inicio=await fetch('/arquivo/iniciar',{method:'POST',headers:{
       'content-type':'application/json','x-onix-key':chave},
-      body:JSON.stringify({nome:arquivo.name,tamanho:arquivo.size})});
+      body:JSON.stringify({nome:arquivo.name,tamanho:arquivo.size,
+        titulo:tituloArquivo,etiquetas:etiquetasArquivo})});
     const dadosInicio=await inicio.json();
     if(!inicio.ok)throw new Error(dadosInicio.erro||'nao comecou');
     const fatia=dadosInicio.fatia_bytes||393216;

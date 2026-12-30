@@ -186,7 +186,8 @@ async function processarImagem(armario, caminho, nome, opcoes) {
   const antes = fs.statSync(caminho).size;
   const titulo = (opcoes.titulo || nome).slice(0, 120);
   const r = await guardarImagemComprimida(armario, caminho, {
-    titulo, fonte: nome, etiquetas: opcoes.etiquetas || [],
+    titulo, titulo_dado: opcoes.titulo || "", fonte: nome,
+    etiquetas: opcoes.etiquetas || [],
     origem: "imagem_solta", tamanho_antes: antes,
   });
   return { nome, tipo: "imagem", titulo, duplicado: r.duplicado,
@@ -250,9 +251,11 @@ async function processarPdf(armario, caminho, nome, opcoes) {
     await pagina.render({ canvasContext: tela.getContext("2d"), viewport: vista }).promise;
     const png = tela.toBuffer("image/png");
     const r = await guardarImagemComprimida(armario, png, {
-      titulo: (nome + " - pagina " + n).slice(0, 120), fonte: nome,
+      titulo: ((opcoes.titulo || nome) + " - pagina " + n).slice(0, 120),
+      titulo_dado: opcoes.titulo ? (opcoes.titulo + " - pagina " + n).slice(0, 120) : "",
+      fonte: nome,
       etiquetas: opcoes.etiquetas || [], origem: "pdf_pagina", pagina: n,
-      documento_titulo: nome, tamanho_antes: png.length,
+      documento_titulo: opcoes.titulo || nome, tamanho_antes: png.length,
     });
     if (r.duplicado) duplicadas += 1; else imagensGuardadas += 1;
     pagina.cleanup();
