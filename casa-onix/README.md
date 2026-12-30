@@ -794,3 +794,30 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   (Crime, Pequeno Principe, Sonho de Uma Noite de
   Verao, Dom Quixote), Turquesa 3 (Odisseia, Orgulho
   e Preconceito, Dracula).
+
+## Pergunta de genero (2026-12-30)
+
+- Pai perguntou no WhatsApp "Qual livro de comedia
+  vc tem ai?" e o cerebro respondeu que nao tinha
+  nenhum com esse rotulo, dizendo que Sonho de Uma
+  Noite de Verao "tem suas comedias, mas e peca".
+  Sonho E comedia: genero nao depende mais do
+  cerebro inventar rotulo.
+- Pergunta de genero do jeito do pai (comedia,
+  terror, drama, romance, aventura, fantasia,
+  fabula, suspense, misterio etc.) tem caminho
+  proprio no chat e no WhatsApp: inventario
+  conjunto dos dois armarios + genero conhecido
+  dos livros (Sonho=comedia/fantasia,
+  Dracula=terror, Crime=drama, Orgulho=romance,
+  Odisseia=aventura, Dom Quixote=comedia/aventura,
+  Pequeno Principe=fabula) + etiqueta de genero
+  quando houver.
+- Resposta organizada: um livro por linha,
+  numerado, separado por armario (🏠 aqui,
+  💎 Turquesa), genero entre parenteses. Sem
+  livro do genero: honesto, listando o que tem
+  por genero, sem inventar. Turquesa sem
+  responder: avisa e conta so o armario daqui.
+- Prova com a pergunta real do pai:
+  testes/teste-genero-livro.js, 7/7.

@@ -2086,3 +2086,264 @@ async function responderContagemDeterministica(
     },
   };
 }
+
+// Pergunta de genero 2026-12-30 (prova do pai no zap):
+// "Qual livro de comedia vc tem ai?" e o cerebro
+// respondeu que nao tinha nenhum com esse rotulo,
+// dizendo que Sonho de Uma Noite de Verao "tem suas
+// comedias, mas e peca". Sonho E comedia. Genero nao
+// pode depender do cerebro inventar rotulo: caminho
+// proprio com inventario conjunto + genero conhecido
+// dos livros do armario (mapa por titulo) + etiqueta
+// de genero quando houver. Resposta organizada, um
+// por linha, separado por armario. Sem livro do
+// genero: honesto, listando o que tem por genero,
+// sem inventar. So acrescentando: redefinicoes e
+// embrulhos abaixo vencem os de cima, nada apagado.
+const GENEROS_CONHECIDOS = [
+  { genero: "comedia", rotulo: "comédia", emoji: "🎭",
+    apelidos: ["comedia", "engracado", "humor"] },
+  { genero: "terror", rotulo: "terror", emoji: "🧛",
+    apelidos: ["terror", "horror", "medo", "assustador"] },
+  { genero: "drama", rotulo: "drama", emoji: "🎬",
+    apelidos: ["drama", "dramatico"] },
+  { genero: "romance", rotulo: "romance", emoji: "💘",
+    apelidos: ["romance", "amor"] },
+  { genero: "aventura", rotulo: "aventura", emoji: "🧭",
+    apelidos: ["aventura"] },
+  { genero: "fantasia", rotulo: "fantasia", emoji: "🧚",
+    apelidos: ["fantasia", "magia"] },
+  { genero: "fabula", rotulo: "fábula", emoji: "🦊",
+    apelidos: ["fabula", "infantil"] },
+  { genero: "suspense", rotulo: "suspense", emoji: "😱",
+    apelidos: ["suspense"] },
+  { genero: "misterio", rotulo: "mistério", emoji: "🔎",
+    apelidos: ["misterio", "policial", "detetive"] },
+  { genero: "ficcao", rotulo: "ficção", emoji: "🚀",
+    apelidos: ["ficcao", "ficcao cientifica"] },
+  { genero: "poesia", rotulo: "poesia", emoji: "✒️",
+    apelidos: ["poesia", "poema", "poemas"] },
+  { genero: "teatro", rotulo: "teatro/peça", emoji: "🎭",
+    apelidos: ["teatro", "peca"] },
+];
+const GENERO_POR_TITULO = [
+  ["sonho de uma noite de verao", ["comedia", "fantasia"]],
+  ["dracula", ["terror"]],
+  ["crime e castigo", ["drama"]],
+  ["orgulho e preconceito", ["romance"]],
+  ["odisseia", ["aventura"]],
+  ["dom quixote", ["comedia", "aventura"]],
+  ["pequeno principe", ["fabula"]],
+];
+function generoInfo(genero) {
+  return GENEROS_CONHECIDOS.find((g) => g.genero === genero) ||
+    { genero, rotulo: genero, emoji: "📚" };
+}
+function generosDoLivro(doc) {
+  const achados = new Set();
+  const titulo = limpo(nomeBonito(doc.nome || doc.titulo));
+  for (const [trecho, generos] of GENERO_POR_TITULO)
+    if (titulo.includes(trecho))
+      for (const g of generos) achados.add(g);
+  for (const etiqueta of etiquetasDe(doc))
+    for (const info of GENEROS_CONHECIDOS)
+      if (info.apelidos.includes(etiqueta))
+        achados.add(info.genero);
+  return [...achados];
+}
+function generoPedido(pergunta) {
+  const p = limpo(pergunta)
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  // "Qual livro de comedia vc tem ai?" do jeito do pai:
+  // genero + livro/armario/tem, sem exigir frase bonita.
+  if (!/(livro|armario|estoque)/.test(p) &&
+      !/\btem\b.*\b(de|pra|para)\b/.test(p)) return null;
+  if (!/(qual|quais|tem|tens|existe|algum|alguma|manda|indica|recomenda|sugere|quero|procura|acha)/.test(p))
+    return null;
+  // "esse livro e comedia ou terror?" e sobre um livro
+  // apontado, nao inventario: nao rouba a conversa.
+  if (/\b(esse|este|essa|esta) livro (e|eh)\b/.test(p))
+    return null;
+  for (const info of GENEROS_CONHECIDOS)
+    for (const apelido of info.apelidos)
+      if (new RegExp("(^| )" + apelido + "( |$)").test(p))
+        return info.genero;
+  return null;
+}
+function ehPerguntaGenero(pergunta) {
+  return Boolean(generoPedido(pergunta));
+}
+// Inventario conjunto guardando etiquetas (pra genero
+// por etiqueta valer dos dois lados), resto igual:
+// dedup por titulo exato, origem certa, Casa sem
+// responder avisa honesto.
+async function inventarioConjuntoDados(docs, nivel) {
+  let daCasa = null, falhaCasa = null;
+  try { daCasa = await buscarInventarioCasa(nivel); }
+  catch (erro) { falhaCasa = erro.message; }
+  const juntos = [];
+  const entrar = (doc, origem) => {
+    const nome = nomeBonito(doc.titulo);
+    const chave = chaveTitulo(nome);
+    const atual = juntos.find((d) => d.chave === chave);
+    if (atual) {
+      if (!atual.origens.includes(origem))
+        atual.origens.push(origem);
+      atual.livro = atual.livro || ehLivroConjunto(doc);
+      for (const e of etiquetasDe(doc))
+        if (!atual.etiquetas.includes(e))
+          atual.etiquetas.push(e);
+    } else {
+      juntos.push({
+        nome, chave, origens: [origem],
+        livro: ehLivroConjunto(doc),
+        etiquetas: etiquetasDe(doc),
+      });
+    }
+  };
+  if (daCasa) for (const doc of daCasa) entrar(doc, "Casa");
+  for (const doc of docs) entrar(doc, "Ônix");
+  for (const d of juntos) d.generos = generosDoLivro(d);
+  const porOrigem = (origem, soLivros) => juntos.filter(
+    (d) => d.origens.includes(origem) &&
+      (!soLivros || d.livro));
+  return {
+    todos: juntos,
+    livros: juntos.filter((d) => d.livro),
+    livrosCasa: porOrigem("Casa", true),
+    livrosOnix: porOrigem("Ônix", true),
+    docsCasa: porOrigem("Casa", false),
+    docsOnix: porOrigem("Ônix", false),
+    casaRespondeu: !!daCasa,
+    falhaCasa,
+  };
+}
+function linhaLivroGenero(d, numero) {
+  const generos = (d.generos || [])
+    .map((g) => generoInfo(g).rotulo).join(", ");
+  return numero + ". " + d.nome +
+    (generos ? " (" + generos + ")" : "");
+}
+function secaoGenero(emoji, titulo, lista, inicio) {
+  const linhas = [emoji + " " + titulo + ":"];
+  if (!lista.length) linhas.push("nenhum ainda");
+  lista.forEach((d, i) =>
+    linhas.push(linhaLivroGenero(d, inicio + i)));
+  return linhas.join("\n");
+}
+async function responderGeneroDeterministico(
+  armario, pergunta, nivel) {
+  const genero = generoPedido(pergunta);
+  const info = generoInfo(genero);
+  const docs = await armario.documentosPorNivel(nivel);
+  const inv = await inventarioConjuntoDados(docs, nivel);
+  const doGenero = inv.livros.filter(
+    (d) => (d.generos || []).includes(genero));
+  const daqui = doGenero.filter(
+    (d) => d.origens.includes("Ônix"));
+  const deLa = doGenero.filter(
+    (d) => d.origens.includes("Casa"));
+  let resposta;
+  if (doGenero.length) {
+    resposta = info.emoji + " Livro de " + info.rotulo +
+      " eu tenho " + doGenero.length + ", pai:\n\n" +
+      secaoGenero("🏠",
+        "Aqui no meu armário são " + daqui.length,
+        daqui, 1);
+    if (inv.casaRespondeu)
+      resposta += "\n\n" + secaoGenero("💎",
+        "E na Turquesa são " + deLa.length,
+        deLa, daqui.length + 1);
+  } else {
+    resposta = "📚 De " + info.rotulo +
+      " eu não tenho nenhum ainda, pai, sem inventar.";
+    const porGenero = GENEROS_CONHECIDOS
+      .map((g) => ({
+        info: g,
+        livros: inv.livros.filter(
+          (d) => (d.generos || []).includes(g.genero)),
+      }))
+      .filter((x) => x.livros.length);
+    if (porGenero.length)
+      resposta += "\n\nO que eu tenho por gênero:\n" +
+        porGenero.map((x) => x.info.emoji + " " +
+          x.info.rotulo + ": " +
+          x.livros.map((d) => d.nome).join("; "))
+          .join("\n");
+    const semGenero = inv.livros.filter(
+      (d) => !(d.generos || []).length);
+    if (semGenero.length)
+      resposta += "\n❓ Sem gênero marcado: " +
+        semGenero.map((d) => d.nome).join("; ");
+  }
+  if (!inv.casaRespondeu)
+    resposta += "\n\n⚠️ O armário da Turquesa não " +
+      "respondeu agora" +
+      (inv.falhaCasa ? " (" + inv.falhaCasa + ")" : "") +
+      ", então isso é só do meu armário, " +
+      "sem inventar o resto.";
+  const resultado = {
+    resposta,
+    cerebro_ligado: false,
+    origem_resposta: inv.casaRespondeu
+      ? "genero_inventario_conjunto"
+      : "genero_inventario_local",
+    pedacos_usados: 0,
+    documentos_usados: doGenero.map((d) => d.nome),
+    genero_pedido: genero,
+    total_genero: doGenero.length,
+    total_genero_onix: daqui.length,
+    total_genero_casa: inv.casaRespondeu
+      ? deLa.length : null,
+    inventario: {
+      total_livros: inv.livros.length,
+      casa_respondeu: inv.casaRespondeu,
+      livros: inv.livros.map((d) => ({
+        nome: d.nome, origens: d.origens,
+        generos: d.generos || [],
+      })),
+    },
+  };
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta, resposta, nivel,
+      origem: resultado.origem_resposta,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+async function responderChatGenero(
+  armario, pergunta, nivel = "so_pai", historicoPassado,
+  fotoBruta, anexoVideo) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (!fotoBruta && !anexoVideo && texto &&
+      !SEGREDO.test(texto) && ehPerguntaGenero(texto))
+    return responderGeneroDeterministico(
+      armario, texto, nivel);
+  return responderChatHistoricoPedido(
+    armario, pergunta, nivel, historicoPassado, fotoBruta,
+    anexoVideo);
+}
+async function responderWhatsAppGenero(
+  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (texto && !SEGREDO.test(texto) &&
+      ehPerguntaGenero(texto)) {
+    const inicio = Date.now();
+    const resultado = await responderGeneroDeterministico(
+      armario, texto, nivel);
+    resultado.tempos = { busca_ms: 0,
+      cerebro_ms: Date.now() - inicio, caminho: "genero" };
+    return resultado;
+  }
+  return responderWhatsAppHistoricoPedido(
+    armario, pergunta, nivel, contextoCanal);
+}
+module.exports = { responderChat: responderChatGenero,
+  responderWhatsAppRapido: responderWhatsAppGenero,
+  ehPedidoHistorico, ehPerguntaGenero, generoPedido };
