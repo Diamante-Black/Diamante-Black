@@ -304,3 +304,14 @@ final do livro, segredo barrado, correção virando regra, estado.
   provas locais (HTML na primeira e resposta certa na
   segunda, HTML nas duas com falha simples, 401 sem nova
   tentativa, tela segura), mais as antigas inteiras.
+
+- Ajuste do pai no mesmo dia: la e rodizio, entao tenta
+  1, 2, 3 vezes antes de dar falha. Sao ate 3 tentativas
+  no total quando a resposta e pagina de acordando/erro
+  de servidor, esperando 3s e depois 6s entre elas,
+  dentro do teto geral de 90s da chamada pra Casa; a tela
+  faz o mesmo e mostra "tentando de novo (2 de 3)" /
+  "(3 de 3)". 400/401 continua sem repetir. Timeout so
+  vira falha quando o teto geral estoura. Prova atualizada:
+  HTML, HTML e JSON certo na terceira = resposta certa;
+  HTML nas tres = falha honesta simples.

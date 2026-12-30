@@ -2,8 +2,9 @@
 // "Faca uma pesquisa pra mim onde eu acho um notebook
 // barato" e a tela mostrou erro cru de JSON porque a
 // resposta era pagina HTML de acordando/erro do Render.
-// Agora: HTML na primeira ganha UMA nova tentativa e a
-// resposta certa; HTML nas duas vira falha honesta em
+// Agora: rodizio tenta 1, 2, 3 vezes (ajuste do pai):
+// HTML, HTML e JSON certo na terceira = resposta certa;
+// HTML nas tres vira falha honesta em
 // portugues simples; 401 nao repete. Tela le a resposta
 // como texto primeiro e nunca mostra erro de programacao.
 process.env.ONIX_ADMIN_KEY = "chave-admin-de-teste";
@@ -34,7 +35,7 @@ const cerebroFalso = http.createServer((req, res) => {
     };
     if (mensagem.includes("notebook barato")) {
       chamadas.notebook++;
-      if (chamadas.notebook === 1) return html();
+      if (chamadas.notebook < 3) return html();
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({
         ok: true,
@@ -86,8 +87,8 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
     pergunta: "Faça uma pesquisa pra mim onde eu acho um notebook barato",
     nivel: "so_pai",
   });
-  confere("HTML de acordando na primeira, resposta certa na segunda",
-    chamadas.notebook === 2 &&
+  confere("HTML, HTML e JSON certo na terceira tentativa",
+    chamadas.notebook === 3 &&
     notebook.corpo.cerebro_ligado === true &&
     notebook.corpo.resposta.includes("notebook barato") &&
     notebook.corpo.pesquisa.estado === "ok" &&
@@ -98,8 +99,8 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
     pergunta: "pesquisa sempre html pra mim", nivel: "so_pai",
   });
   const textoSempre = JSON.stringify(sempre.corpo);
-  confere("HTML nas duas: uma nova tentativa so, sem laco",
-    chamadas.sempreHtml === 2);
+  confere("HTML nas tres: 3 tentativas no total, sem laco",
+    chamadas.sempreHtml === 3);
   confere("falha final simples, sem erro cru de programacao",
     sempre.corpo.cerebro_ligado === false &&
     sempre.corpo.resposta.includes("acordando do sono do Render") &&

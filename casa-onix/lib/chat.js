@@ -927,7 +927,10 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
   const caminho = process.env.CASA_CHAT_CAMINHO ||
     "/cliente/diamante-black/conversar";
   const esperaTotal = Number(process.env.CASA_CHAT_TIMEOUT_MS) || 90000;
-  const esperaRetry = Number(process.env.CASA_CHAT_RETRY_MS) || 10000;
+  // Rodizio (ajuste do pai): ate 3 tentativas no total,
+  // esperando 3s e depois 6s entre elas, dentro do teto.
+  const baseRetry = Number(process.env.CASA_CHAT_RETRY_MS) || 3000;
+  const esperasRetry = [baseRetry, baseRetry * 2];
   const comeco = Date.now();
   const corpo = {
     mensagem: pergunta,
@@ -939,7 +942,7 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
     historico: historicoLimpo(historico),
   };
   if (foto) corpo.foto = foto;
-  for (let tentativa = 0; tentativa < 2; tentativa++) {
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
     const restante = esperaTotal - (Date.now() - comeco);
     if (restante <= 0)
       throw new Error(MSG_CASA_ACORDANDO);
@@ -965,9 +968,9 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
       // repete e o motivo simples aparece. Sono e pagina
       // HTML ou 502/503/504 do Render acordando.
       const acordando = ehCasaAcordando(resposta.status, html);
-      if (acordando && tentativa === 0 &&
-          Date.now() - comeco + esperaRetry < esperaTotal) {
-        await new Promise((r) => setTimeout(r, esperaRetry));
+      if (acordando && tentativa < 2 &&
+          Date.now() - comeco + esperasRetry[tentativa] < esperaTotal) {
+        await new Promise((r) => setTimeout(r, esperasRetry[tentativa]));
         continue;
       }
       if (acordando) throw new Error(MSG_CASA_ACORDANDO);
@@ -983,9 +986,9 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
           "espera um pouco e pergunta de novo");
       // Rede caiu no meio (casa acordando pode derrubar a
       // conexao): uma nova tentativa, igual ao HTML.
-      if (erro instanceof TypeError && tentativa === 0 &&
-          Date.now() - comeco + esperaRetry < esperaTotal) {
-        await new Promise((r) => setTimeout(r, esperaRetry));
+      if (erro instanceof TypeError && tentativa < 2 &&
+          Date.now() - comeco + esperasRetry[tentativa] < esperaTotal) {
+        await new Promise((r) => setTimeout(r, esperasRetry[tentativa]));
         continue;
       }
       if (erro instanceof TypeError)

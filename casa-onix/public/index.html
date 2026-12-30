@@ -362,24 +362,24 @@ async function enviarChat(){
     const corpo={pergunta:pergunta,nivel:'so_pai'};
     if(foto)corpo.foto=foto;
     let d=null;
-    for(let tentativa=0;tentativa<2;tentativa++){
+    for(let tentativa=0;tentativa<3;tentativa++){
       let r=null;
       try{
         r=await fetch('/chat',{method:'POST',headers:{
           'content-type':'application/json','x-onix-key':chave},
           body:JSON.stringify(corpo)});
       }catch(erroRede){
-        if(tentativa===0){
-          resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo...';
-          await new Promise(res=>setTimeout(res,8000));
+        if(tentativa<2){
+          resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo ('+(tentativa+2)+' de 3)...';
+          await new Promise(res=>setTimeout(res,tentativa===0?3000:6000));
           continue;
         }
         throw erroRede;
       }
       const leitura=await lerRespostaChatSegura(r);
-      if(leitura.acordando&&tentativa===0){
-        resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo...';
-        await new Promise(res=>setTimeout(res,8000));
+      if(leitura.acordando&&tentativa<2){
+        resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo ('+(tentativa+2)+' de 3)...';
+        await new Promise(res=>setTimeout(res,tentativa===0?3000:6000));
         continue;
       }
       if(leitura.acordando)
