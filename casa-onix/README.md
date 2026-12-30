@@ -326,3 +326,13 @@ final do livro, segredo barrado, correção virando regra, estado.
   sem gastar cota de pesquisa (cerebro roda de novo).
   Esperas configuraveis por variavel so pra teste curto;
   valores reais 5/15/120 no codigo, provados em teste.
+
+- Monitor 24/7 (2026-12-30): o UptimeRobot bate com HEAD,
+  nao GET, e /health e / so aceitavam GET, entao o monitor
+  acusava 404 com a casa de pe. Agora os dois aceitam HEAD
+  igual GET: 200, mesmos cabecalhos, sem corpo, como manda
+  o HTTP. GET nao mudou; porta protegida continua 401.
+  Prova: `node testes/teste-monitor-head.js` — 5 provas
+  locais (HEAD /health 200 sem corpo, HEAD / 200 sem corpo,
+  GET /health igual, GET / com pagina, protegida 401),
+  mais as antigas inteiras.

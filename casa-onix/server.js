@@ -71,14 +71,35 @@ function lerCorpo(req) {
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   try {
-    if (req.method === "GET" && url.pathname === "/health") {
+    // Monitor 24/7 (2026-12-30): o UptimeRobot bate com HEAD,
+    // nao GET. /health e / aceitam HEAD igual GET, respondendo
+    // 200 com os mesmos cabecalhos e sem corpo, como manda o
+    // HTTP. Antes HEAD caia no 404 e o monitor acusava a casa
+    // caida mesmo ela estando de pe.
+    if ((req.method === "GET" || req.method === "HEAD") &&
+        url.pathname === "/health") {
       const estado = await armario.estado();
-      return responder(res, 200, {
+      const saude = {
         ok: true, casa: "onix", ligado: LIGADO(), banco: estado.modo,
-      });
+      };
+      if (req.method === "HEAD") {
+        res.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+          "content-length": Buffer.byteLength(JSON.stringify(saude)),
+        });
+        return res.end();
+      }
+      return responder(res, 200, saude);
     }
-    if (req.method === "GET" && url.pathname === "/") {
+    if ((req.method === "GET" || req.method === "HEAD") &&
+        url.pathname === "/") {
       const pagina = fs.readFileSync(path.join(__dirname, "public", "index.html"), "utf8");
+      if (req.method === "HEAD") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-length": Buffer.byteLength(pagina) });
+        return res.end();
+      }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store" });
       return res.end(pagina);
