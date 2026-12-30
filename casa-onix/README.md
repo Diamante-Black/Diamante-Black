@@ -691,3 +691,6 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
 - Mensagem citada entra como contexto da pergunta.
 - Log registra midia enviada (tipo), sem conteudo/numero.
 - Grupo continua desligado nesta fase.
+- Contexto de canal no WhatsApp: privado do dono vai
+  identificado pro cerebro (quem fala e o pai, dono e
+  mestre, sem numero), mesmo falando em terceira pessoa.

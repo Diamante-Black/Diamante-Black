@@ -735,7 +735,8 @@ class WhatsAppDiamante {
       let resultado = null;
       const tInicio = Date.now();
       try {
-        resultado = await this.responder(texto, "so_pai");
+        resultado = await this.responder(texto, "so_pai",
+          { canal: "whatsapp", onde: "privado", quem: "dono" });
         resposta = (resultado && resultado.resposta) || "";
         const tempos = (resultado && resultado.tempos) || {};
         this.registrar("tempos: busca " +

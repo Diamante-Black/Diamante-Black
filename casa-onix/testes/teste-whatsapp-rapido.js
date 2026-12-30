@@ -83,6 +83,21 @@ const armarioFalso = {
   confere("identidade nao varre o armario",
     buscas === antes && r2.resposta.includes("cerebro falso"));
 
+  // Contexto de canal: privado do dono, mesmo em
+  // terceira pessoa, ele sabe que quem fala e o pai.
+  const r3 = await responderWhatsAppRapido(
+    armarioFalso,
+    "ele acabou de botar vc no whatsapp vc tem que ter mas respeito",
+    "so_pai",
+    { canal: "whatsapp", onde: "privado", quem: "dono" });
+  confere("contexto de canal vai pro cerebro sem numero",
+    corpoCasa.mensagem.includes(
+      "[contexto: WhatsApp privado, quem fala e o pai, " +
+      "dono e mestre, nivel so-pai]") &&
+    corpoCasa.mensagem.includes("ele acabou de botar") &&
+    !/\d{10,}/.test(corpoCasa.mensagem) &&
+    r3.resposta.includes("cerebro falso"));
+
   console.log("\n" + passou + "/" + total);
   process.exit(passou === total ? 0 : 1);
 })();

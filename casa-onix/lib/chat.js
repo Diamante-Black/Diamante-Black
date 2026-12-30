@@ -1400,7 +1400,8 @@ function ehPapoSemArmario(texto) {
   const t = limpo(texto);
   return /^(diamante black[, ]*)?(oi|ola|e ai|salve|bom dia|boa tarde|boa noite|tudo bem|como (vc|voce) (ta|esta)|quem e (teu|seu) pai|quem e voce|quem e vc|seu nome|teu nome)\b/.test(t);
 }
-async function responderWhatsAppRapido(armario, pergunta, nivel = "so_pai") {
+async function responderWhatsAppRapido(
+  armario, pergunta, nivel = "so_pai", contextoCanal) {
   const inicio = Date.now();
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!texto) return { erro: "pergunta vazia" };
@@ -1442,8 +1443,19 @@ async function responderWhatsAppRapido(armario, pergunta, nivel = "so_pai") {
   const tCerebro = Date.now();
   let resultado = null, falha = null;
   try {
+    // Contexto de canal (prova do pai 2026-12-30): no
+    // privado do WhatsApp quem fala E o pai, dono e
+    // mestre, mesmo falando "ele" em terceira pessoa.
+    // Sem numero no texto; busca e especial usam a
+    // pergunta limpa, so a chamada ao cerebro leva o
+    // contexto.
+    const mensagemCasa = contextoCanal &&
+        contextoCanal.canal === "whatsapp"
+      ? "[contexto: WhatsApp " + (contextoCanal.onde || "privado") +
+        ", quem fala e o pai, dono e mestre, nivel so-pai] " + texto
+      : texto;
     const dados = await chamarCerebroCasa(
-      texto, trechos, nivel, historico);
+      mensagemCasa, trechos, nivel, historico);
     if (dados) resultado = respostaDoCerebro(dados, reserva);
   } catch (erro) { falha = erro.message; }
   const cerebroMs = Date.now() - tCerebro;
