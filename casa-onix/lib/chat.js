@@ -1741,3 +1741,215 @@ async function responderWhatsAppHistoricoPedido(
 module.exports = { responderChat: responderChatHistoricoPedido,
   responderWhatsAppRapido: responderWhatsAppHistoricoPedido,
   ehPedidoHistorico };
+
+// Contagem 3+2=5 / origem certa 2026-12-30 (prova do pai):
+// ele colocou O Pequeno Principe, o marcador subiu de 2
+// pra 3, total esperado 5 (3 num armario + 2 na Turquesa),
+// mas a resposta contou 4 e, perguntado "Da Turquesa sao
+// quantos", o cerebro inventou origem (so Orgulho vindo
+// dela). Causas achadas no codigo: (1) essa pergunta nao
+// tinha a palavra livro/documento, nao caia na contagem
+// deterministica e ia pro cerebro; (2) livro da Casa sem
+// formato/etiqueta na ficha sumia da classificacao;
+// (3) deduplicacao por titulo-subconjunto podia engolir
+// livro novo de titulo parecido; (4) inventario da Casa
+// pedido so no nivel so_pai pode deixar fora livro
+// guardado em familia/publico se a Casa filtrar nivel
+// exato. Conserto so acrescentando (redefinicoes abaixo
+// vencem as anteriores): contagem mostra total + quantos
+// de cada armario com nomes e origem certa; PDF/etiqueta
+// livro nunca some; um lado sem responder avisa honesto.
+function etiquetasDe(doc) {
+  const bruto = doc.etiquetas || doc.tags || doc.etiqueta || [];
+  const lista = Array.isArray(bruto) ? bruto
+    : String(bruto).split(/[,;]/);
+  return lista.map((e) => limpo(e)).filter(Boolean);
+}
+function temEtiquetaLivro(doc) {
+  return etiquetasDe(doc).includes("livro");
+}
+function ehLivro(doc) {
+  if (temEtiquetaLivro(doc)) return true;
+  if (ehDocumentoRegras(doc)) return false;
+  const tipo = limpo([doc.formato, doc.tipo, doc.categoria,
+    doc.extensao, doc.mime].filter(Boolean).join(" "));
+  if (/(^| )(pdf|epub|livro)( |$)/.test(tipo) ||
+      tipo.includes("application/pdf") ||
+      tipo.includes("application/epub")) return true;
+  const nome = String(doc.fonte || doc.titulo || "");
+  if (/\.(pdf|epub)$/i.test(nome)) return true;
+  // Ficha da Casa pode vir sem formato/etiqueta: documento
+  // grande em pedacos/caracteres e livro, nao anotacao.
+  const pedacos = Number(doc.quantidade_pedacos ||
+    doc.pedacos || 0);
+  const caracteres = Number(doc.total_caracteres ||
+    doc.caracteres || 0);
+  return pedacos >= 10 || caracteres >= 20000;
+}
+function ehLivroConjunto(doc) {
+  return ehLivro(doc);
+}
+function ehContagem(pergunta) {
+  const p = limpo(pergunta);
+  const quantos = /(quanto|quantos|quantas|quais|lista|listar|nomes)/.test(p);
+  if (!quantos) return false;
+  return /(livro|documento|arquivo|armario|turquesa|estoque)/.test(p);
+}
+async function buscarInventarioCasaNivel(nivel) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const espera = Number(process.env.CASA_DOC_TIMEOUT_MS) || 8000;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), espera);
+  try {
+    const resposta = await fetch(
+      base.replace(/\/+$/, "") +
+        "/cliente/diamante-black/documentos?nivel=" +
+        encodeURIComponent(nivel),
+      {
+        headers: {
+          "x-diamante-black-key": chave,
+          "x-diamante-nivel": nivel,
+        },
+        signal: controle.signal,
+      });
+    if (!resposta.ok)
+      throw new Error("Casa respondeu " + resposta.status);
+    const dados = await resposta.json().catch(() => ({}));
+    const lista = Array.isArray(dados) ? dados
+      : (dados.documentos || dados.livros ||
+        dados.inventario || []);
+    if (!Array.isArray(lista)) throw new Error("Casa sem lista");
+    return lista;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+async function buscarInventarioCasa(nivel) {
+  // Quem pergunta e o pai (so_pai): junta os niveis que ele
+  // alcanca, pra livro guardado em familia/publico nao
+  // sumir se a Casa filtrar nivel exato. Nivel menor
+  // continua so no nivel dele, sem vazar so_pai.
+  if (nivel !== "so_pai")
+    return buscarInventarioCasaNivel(nivel);
+  const listas = await Promise.all([
+    buscarInventarioCasaNivel("so_pai"),
+    buscarInventarioCasaNivel("familia")
+      .catch(() => []),
+    buscarInventarioCasaNivel("publico")
+      .catch(() => []),
+  ]);
+  if (!listas[0]) return null;
+  const vistos = new Set();
+  const juntos = [];
+  for (const lista of listas) {
+    for (const doc of lista || []) {
+      const chave = chaveTitulo(nomeBonito(doc.titulo)) +
+        "|" + limpo(doc.fonte || "");
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      juntos.push(doc);
+    }
+  }
+  return juntos;
+}
+async function inventarioConjuntoDados(docs, nivel) {
+  let daCasa = null, falhaCasa = null;
+  try { daCasa = await buscarInventarioCasa(nivel); }
+  catch (erro) { falhaCasa = erro.message; }
+  // Dedup so por titulo EXATO normalizado: titulo parecido
+  // ou subconjunto nao engole livro novo. Mesmo livro nos
+  // dois lados conta uma vez no total, com as duas origens.
+  const juntos = [];
+  const entrar = (doc, origem) => {
+    const nome = nomeBonito(doc.titulo);
+    const chave = chaveTitulo(nome);
+    const atual = juntos.find((d) => d.chave === chave);
+    if (atual) {
+      if (!atual.origens.includes(origem))
+        atual.origens.push(origem);
+      atual.livro = atual.livro || ehLivroConjunto(doc);
+    } else {
+      juntos.push({
+        nome, chave, origens: [origem],
+        livro: ehLivroConjunto(doc),
+      });
+    }
+  };
+  if (daCasa) for (const doc of daCasa) entrar(doc, "Casa");
+  for (const doc of docs) entrar(doc, "Ônix");
+  const porOrigem = (origem, soLivros) => juntos.filter(
+    (d) => d.origens.includes(origem) &&
+      (!soLivros || d.livro));
+  return {
+    todos: juntos,
+    livros: juntos.filter((d) => d.livro),
+    livrosCasa: porOrigem("Casa", true),
+    livrosOnix: porOrigem("Ônix", true),
+    docsCasa: porOrigem("Casa", false),
+    docsOnix: porOrigem("Ônix", false),
+    casaRespondeu: !!daCasa,
+    falhaCasa,
+  };
+}
+async function responderContagemDeterministica(
+  armario, pergunta, nivel) {
+  const docs = await armario.documentosPorNivel(nivel);
+  const p = limpo(pergunta);
+  const querLivros = /livro/.test(p) ||
+    !/(documento|arquivo)/.test(p);
+  const inv = await inventarioConjuntoDados(docs, nivel);
+  const escolhidos = querLivros ? inv.livros : inv.todos;
+  const daqui = querLivros ? inv.livrosOnix : inv.docsOnix;
+  const deLa = querLivros ? inv.livrosCasa : inv.docsCasa;
+  const rotulo = querLivros
+    ? (escolhidos.length === 1 ? "livro" : "livros")
+    : (escolhidos.length === 1 ? "documento" : "documentos");
+  let resposta;
+  if (inv.casaRespondeu) {
+    resposta = numeroFalado(escolhidos.length) + " " +
+      rotulo + ", pai" + (escolhidos.length
+        ? ": " + listarNomes(escolhidos) + "."
+        : " nos dois armários.") +
+      " Aqui no meu armário são " + daqui.length +
+      (daqui.length ? " (" + listarNomes(daqui) + ")" : "") +
+      " e na Turquesa são " + deLa.length +
+      (deLa.length ? " (" + listarNomes(deLa) + ")" : "") +
+      ".";
+  } else {
+    resposta = numeroFalado(escolhidos.length) + " " +
+      rotulo + " aqui no meu armário, pai" +
+      (escolhidos.length
+        ? ": " + listarNomes(escolhidos) + "."
+        : ".") +
+      " O armário da Turquesa não respondeu agora" +
+      (inv.falhaCasa ? " (" + inv.falhaCasa + ")" : "") +
+      ", então essa conta é só daqui, sem inventar o resto.";
+  }
+  return {
+    resposta,
+    cerebro_ligado: false,
+    origem_resposta: inv.casaRespondeu
+      ? "inventario_conjunto" : "inventario_local",
+    pedacos_usados: 0,
+    documentos_usados: escolhidos.map((d) => d.nome),
+    total_armario_onix: daqui.length,
+    total_armario_casa: inv.casaRespondeu ? deLa.length : null,
+    total_conjunto: escolhidos.length,
+    inventario: {
+      total_documentos: inv.todos.length,
+      total_livros: inv.livros.length,
+      livros_onix: inv.livrosOnix.length,
+      livros_casa: inv.casaRespondeu
+        ? inv.livrosCasa.length : null,
+      casa_respondeu: inv.casaRespondeu,
+      livros: inv.livros.map((d) => ({
+        nome: d.nome, origens: d.origens,
+      })),
+      documentos: inv.todos.map((d) => ({
+        nome: d.nome, origens: d.origens, livro: d.livro,
+      })),
+    },
+  };
+}

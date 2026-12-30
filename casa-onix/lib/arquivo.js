@@ -418,3 +418,247 @@ module.exports = {
   guardarImagemComprimida, infoUpload, descartarUpload,
   finalizarUploadChat,
 };
+
+// Upload honesto 2026-12-30 (prova do pai): O Pequeno
+// Principe (70 paginas, PDF com texto) deu sucesso na
+// tela, marcador subiu na tela dele, mas /memoria ao
+// vivo ficou documentos 3 e pedacos 707, igual antes.
+// Causa achada: a trava de segredo /senha/ casa dentro
+// de "deSENHA-me um carneiro", guardarTexto devolveu
+// erro, e processarPdf empurrou o erro pra lista
+// "entrou" sem conferir: verde falso, nada gravado.
+// Conserto so acrescentando (redefinicoes vencem):
+// segredo so palavra inteira/contexto de verdade; erro
+// de guardar vira "pulou" com motivo; finalizar sem
+// nada gravado e erro honesto, nunca ok; sucesso so
+// depois de conferir documento + pedacos no banco.
+const SEGREDO_DE_VERDADE =
+  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\bbearer\s+[a-z0-9._-]{8,})/i;
+async function guardarTexto(armario, caminho, nome, opcoes,
+  textoPronto) {
+  const titulo = (opcoes.titulo || nome).slice(0, 120);
+  const digital = textoPronto !== undefined
+    ? crypto.createHash("sha256").update(textoPronto).digest("hex")
+    : await impressaoArquivo(caminho);
+  const existente = await armario.documentoPorImpressao(digital);
+  if (existente && existente.quantidade_pedacos > 0) {
+    const gravados = await armario
+      .contarPedacosDocumento(existente.id);
+    if (gravados > 0)
+      return { nome, tipo: "texto", titulo: existente.titulo,
+        duplicado: true, pedacos: gravados,
+        recado: "duplicado reconhecido, ja estava no armario com " +
+          gravados + " pedacos gravados" };
+  }
+  if (existente && !existente.quantidade_pedacos)
+    await armario.removerDocumento(existente.id);
+  let comeco = textoPronto !== undefined
+    ? textoPronto.slice(0, 4000) : "";
+  if (textoPronto === undefined) {
+    const fd = fs.openSync(caminho, "r");
+    const buf = Buffer.alloc(8192);
+    const lidos = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    comeco = buf.slice(0, lidos).toString("utf8").slice(0, 4000);
+  }
+  if (SEGREDO_DE_VERDADE.test(titulo + " " + nome + " " + comeco))
+    return { nome, tipo: "texto", titulo,
+      erro: "segredo nao entra no armario" };
+  const doc = armario.novoDocumentoArquivo({
+    titulo, fonte: nome, nivel: "so_pai",
+    etiquetas: opcoes.etiquetas || [],
+    impressao_digital: digital,
+  });
+  let resto = "", lote = [], totalCaracteres = 0;
+  const despejar = async (fim) => {
+    while (resto.length >= 2000 || (fim && resto.length > 0)) {
+      lote.push(resto.slice(0, 2000));
+      resto = resto.slice(2000);
+      if (lote.length >= 50) {
+        await armario.guardarPedacos(doc, lote); lote = [];
+      }
+    }
+    if (fim && lote.length) {
+      await armario.guardarPedacos(doc, lote); lote = [];
+    }
+  };
+  try {
+    if (textoPronto !== undefined) {
+      totalCaracteres = textoPronto.length;
+      resto = textoPronto;
+      await despejar(true);
+    } else {
+      const fluxo = fs.createReadStream(caminho,
+        { encoding: "utf8" });
+      for await (const parte of fluxo) {
+        totalCaracteres += parte.length;
+        resto += parte;
+        await despejar(false);
+      }
+      await despejar(true);
+    }
+  } catch (erro) {
+    await armario.apagarPedacosDocumento(doc.id).catch(() => {});
+    throw erroMongoCheio(erro);
+  }
+  if (!totalCaracteres || !doc.quantidade_pedacos) {
+    await armario.apagarPedacosDocumento(doc.id).catch(() => {});
+    return { nome, tipo: "texto", titulo,
+      erro: "arquivo de texto vazio, nada gravado" };
+  }
+  doc.total_caracteres = totalCaracteres;
+  await armario.registrarDocumento(doc);
+  // Conferencia no banco antes do verde: documento existe
+  // e os pedacos estao la, contaveis.
+  const conferido = await armario.documentoPorImpressao(digital);
+  const pedacosGravados = await armario
+    .contarPedacosDocumento(doc.id);
+  if (!conferido || pedacosGravados !== doc.quantidade_pedacos) {
+    await armario.apagarPedacosDocumento(doc.id).catch(() => {});
+    await armario.removerDocumento(doc.id).catch(() => {});
+    return { nome, tipo: "texto", titulo,
+      erro: "nao conferiu gravado no banco (documento " +
+        (conferido ? "ok" : "ausente") + ", pedacos " +
+        pedacosGravados + " de " + doc.quantidade_pedacos +
+        "), nada dado como guardado" };
+  }
+  return { nome, tipo: "texto", titulo, duplicado: false,
+    pedacos: pedacosGravados, caracteres: totalCaracteres,
+    documento_id: doc.id,
+    recado: titulo + ": " + pedacosGravados +
+      " pedacos gravados e conferidos, inteiro, sem corte" };
+}
+async function processarPdf(armario, caminho, nome, opcoes) {
+  const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
+  pdfjs.GlobalWorkerOptions.workerSrc =
+    require.resolve("pdfjs-dist/legacy/build/pdf.worker.js");
+  const { createCanvas, DOMMatrix, ImageData, Path2D } =
+    require("@napi-rs/canvas");
+  if (!global.DOMMatrix) global.DOMMatrix = DOMMatrix;
+  if (!global.ImageData) global.ImageData = ImageData;
+  if (!global.Path2D) global.Path2D = Path2D;
+  const dados = new Uint8Array(fs.readFileSync(caminho));
+  const pastaPdfjs = path.dirname(
+    require.resolve("pdfjs-dist/package.json"));
+  const fabricaTela = {
+    create(largura, altura) {
+      const tela = createCanvas(largura, altura);
+      return { canvas: tela, context: tela.getContext("2d") };
+    },
+    reset(telaEContexto, largura, altura) {
+      telaEContexto.canvas.width = largura;
+      telaEContexto.canvas.height = altura;
+    },
+    destroy() {},
+  };
+  const pdf = await pdfjs.getDocument({
+    data: dados, disableFontFace: true,
+    canvasFactory: fabricaTela,
+    standardFontDataUrl: path.join(pastaPdfjs,
+      "standard_fonts") + "/",
+    cMapUrl: path.join(pastaPdfjs, "cmaps") + "/",
+    cMapPacked: true,
+  }).promise;
+  const textos = [], paginasImagem = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const pagina = await pdf.getPage(n);
+    const conteudo = await pagina.getTextContent();
+    const texto = conteudo.items.map((i) => i.str)
+      .join(" ").trim();
+    textos.push(texto);
+    if (texto.length < 20) paginasImagem.push(n);
+    pagina.cleanup();
+  }
+  const textoInteiro = textos.filter(Boolean).join("\n\n");
+  const entrou = [], pulou = [];
+  if (textoInteiro.trim().length >= 20) {
+    const r = await guardarTexto(armario, caminho, nome,
+      { ...opcoes, titulo: opcoes.titulo || nome },
+      textoInteiro);
+    if (r.erro) pulou.push({ nome, motivo: r.erro });
+    else entrou.push({ ...r, tipo: "pdf-texto",
+      paginas: pdf.numPages });
+  }
+  let imagensGuardadas = 0, duplicadas = 0;
+  for (const n of paginasImagem) {
+    const pagina = await pdf.getPage(n);
+    const base = pagina.getViewport({ scale: 1 });
+    const escala = Math.min(1200 / base.width,
+      2400 / base.height);
+    const vista = pagina.getViewport({ scale: escala });
+    const tela = createCanvas(Math.ceil(vista.width),
+      Math.ceil(vista.height));
+    await pagina.render({
+      canvasContext: tela.getContext("2d"), viewport: vista,
+    }).promise;
+    const png = tela.toBuffer("image/png");
+    const r = await guardarImagemComprimida(armario, png, {
+      titulo: ((opcoes.titulo || nome) + " - pagina " + n)
+        .slice(0, 120),
+      titulo_dado: opcoes.titulo
+        ? (opcoes.titulo + " - pagina " + n).slice(0, 120) : "",
+      fonte: nome,
+      etiquetas: opcoes.etiquetas || [],
+      origem: "pdf_pagina", pagina: n,
+      documento_titulo: opcoes.titulo || nome,
+      tamanho_antes: png.length,
+    });
+    if (r.duplicado) duplicadas += 1;
+    else imagensGuardadas += 1;
+    pagina.cleanup();
+  }
+  await pdf.destroy();
+  if (paginasImagem.length)
+    entrou.push({ nome, tipo: "pdf-imagens", titulo: nome,
+      paginas: pdf.numPages,
+      imagens: imagensGuardadas, duplicadas,
+      recado: nome + ": " + paginasImagem.length +
+        " pagina(s) de imagem comprimidas e guardadas" +
+        (duplicadas ? " (" + duplicadas +
+          " duplicada(s) reconhecida(s))" : "") });
+  if (!entrou.length && !pulou.length)
+    pulou.push({ nome,
+      motivo: "PDF sem texto e sem pagina renderizavel, " +
+        "nada inventado, nada gravado" });
+  return { entrou, pulou };
+}
+async function finalizarUpload(armario, id) {
+  const envio = envios.get(id);
+  if (!envio)
+    return { erro: "envio nao existe, comeca de novo",
+      codigo: 404 };
+  if (processando)
+    return { erro: "casa ocupada com outro arquivo pesado, " +
+      "tenta de novo ja ja (envio guardado)", codigo: 409 };
+  if (envio.tamanho > 0 && envio.recebido !== envio.tamanho)
+    return {
+      erro: "arquivo incompleto: chegaram " + envio.recebido +
+        " de " + envio.tamanho +
+        " bytes. Envio guardado, manda o resto.",
+      codigo: 400,
+    };
+  processando = true;
+  try {
+    const resultado = await processarArquivo(
+      armario, envio.caminho, envio.nome, envio);
+    const gravados = (resultado.entrou || [])
+      .filter((e) => !e.erro);
+    if (!gravados.length) {
+      const motivos = (resultado.pulou || [])
+        .map((p) => p.motivo).join("; ") ||
+        "nada entrou no armario";
+      return { ok: false, entrou: [], pulou: resultado.pulou,
+        erro: "nada foi gravado: " + motivos, codigo: 422 };
+    }
+    return { ok: true, ...resultado, entrou: gravados };
+  } catch (erro) {
+    throw erroMongoCheio(erro);
+  } finally {
+    processando = false;
+    fs.rmSync(envio.caminho, { force: true });
+    envios.delete(id);
+  }
+}
+module.exports = { FATIA_BYTES, iniciarUpload, receberFatia,
+  finalizarUpload, menor, guardarImagemComprimida,
+  infoUpload, descartarUpload, finalizarUploadChat };

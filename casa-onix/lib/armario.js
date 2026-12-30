@@ -640,3 +640,22 @@ Armario.prototype.usoBanco = async function (incluirUltimos) {
     .slice(0, 10);
   return saida;
 };
+
+// Conferencia pos-upload 2026-12-30: sucesso na tela tem
+// que ser documento + pedacos gravados e contaveis no
+// banco, nao so recado. Contar pedacos do documento e
+// remover ficha orfa sem pedacos (duplicado errado).
+Armario.prototype.contarPedacosDocumento = async function (documentoId) {
+  if (this.db)
+    return this.col("pedacos").countDocuments(
+      { documento_id: documentoId });
+  return this.pedacos.filter(
+    (p) => p.documento_id === documentoId).length;
+};
+Armario.prototype.removerDocumento = async function (documentoId) {
+  if (this.db)
+    await this.col("documentos").deleteOne({ id: documentoId });
+  else
+    this.documentos = this.documentos.filter(
+      (d) => d.id !== documentoId);
+};

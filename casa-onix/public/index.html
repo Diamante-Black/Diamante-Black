@@ -284,9 +284,10 @@ async function enviarArquivo(){
     const linhas=[];
     for(const e of resultado.entrou||[])linhas.push('✅ '+(e.recado||e.titulo));
     for(const p of resultado.pulou||[])linhas.push('⏭️ Pulei '+p.nome+': '+p.motivo);
+    recadoArquivo.style.color=(resultado.entrou||[]).length?'#9fe8b1':'#ffb3b3';
     recadoArquivo.textContent=linhas.join('\n')||'Nada entrou, sem inventar.';
     verMemoria(true);
-  }catch(erro){recadoArquivo.textContent='Falha honesta: '+erro.message;}
+  }catch(erro){recadoArquivo.style.color='#ffb3b3';recadoArquivo.textContent='Falha honesta: '+erro.message;}
 }
 async function mostrarUltimaImagem(){
   const chave=document.getElementById('chave').value;

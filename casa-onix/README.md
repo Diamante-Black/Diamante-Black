@@ -748,3 +748,17 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   arquivo atualiza so o que estava automatico.
 - Varios arquivos: titulo do primeiro mais contagem
   honesta dos outros.
+
+## Contagem 3+2 e upload honesto (2026-12-30)
+
+- Contagem mostra total + quantos de cada armario, com
+  nomes e origem certa; "Da Turquesa sao quantos" tambem
+  e contagem deterministica, sem cerebro inventar origem.
+- Livro PDF/etiqueta livro nunca some: ficha da Casa sem
+  formato conta por pedacos/caracteres, dedup so por
+  titulo exato, inventario da Casa junta os niveis que o
+  pai alcanca. Um lado sem responder avisa honesto.
+- Upload: "desenha-me" nao e segredo (trava so palavra
+  inteira/contexto); erro de guardar vira falha honesta,
+  nunca verde falso; sucesso so depois de conferir
+  documento + pedacos gravados e contaveis no banco.

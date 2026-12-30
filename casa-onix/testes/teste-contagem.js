@@ -91,7 +91,10 @@ casaFalsa.listen(0, () => servidor.listen(0, async () => {
   confere("resposta deterministica lista exatamente os 3 certos",
     ultima.corpo.resposta ===
       "Três livros, pai: Orgulho e Preconceito, Drácula e " +
-      "Crime e Castigo Fiodor Dostoievski." &&
+      "Crime e Castigo Fiodor Dostoievski. " +
+      "Aqui no meu armário são 1 (Crime e Castigo Fiodor " +
+      "Dostoievski) e na Turquesa são 2 (Orgulho e " +
+      "Preconceito e Drácula)." &&
     !ultima.corpo.resposta.includes("Regras") &&
     ultima.corpo.cerebro_ligado === false &&
     ultima.corpo.inventario.total_livros === 3 &&
