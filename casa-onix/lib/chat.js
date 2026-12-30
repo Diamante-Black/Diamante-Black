@@ -219,7 +219,7 @@ async function responderChatAjustado(armario, pergunta, nivel = "so_pai", histor
     let falha = null;
     try {
       const dados = await chamarCerebroCasa(pergunta,
-        [fichaInventarioOnix(docs, escolhidos, querLivros, nivel)],
+        [await fichaInventarioConjunto(docs, escolhidos, querLivros, nivel)],
         nivel, historico);
       if (dados) return respostaDoCerebro(dados, reserva);
     } catch (erro) { falha = erro.message; }
@@ -375,6 +375,106 @@ function fichaInventarioOnix(docs, escolhidos, querLivros, nivel) {
     "documento de regras nao e livro.";
   return {
     titulo: "Inventário do armário do Ônix",
+    trecho: trecho.slice(0, 2000), ordem: 0, nivel,
+  };
+}
+
+// Dois armarios como um so 2026-12-30 (ordem do pai: "Tem
+// que juntar os dois armario em um so"): alem da ficha
+// local, a contagem busca o inventario da Casa pela porta
+// cliente que a Turquesa ja deu (GET
+// /cliente/diamante-black/documentos, chave-filha e nivel),
+// junta com os documentos locais, deduplica por titulo
+// normalizado e manda a ficha conjunta (total, nomes e
+// origem Casa/Onix de cada um) no contexto_onix. Nada de
+// apagar ou mover banco: um so na visao do Diamante Black,
+// dois armarios fisicos atras. Se a Casa nao responder,
+// ficha so local avisando honestamente, sem travar o chat
+// (timeout curto).
+function ehLivroConjunto(doc) {
+  return ehLivro(doc) ||
+    /^(pdf|epub)$/i.test(String(doc.formato || ""));
+}
+async function buscarInventarioCasa(nivel) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const espera = Number(process.env.CASA_DOC_TIMEOUT_MS) || 8000;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), espera);
+  try {
+    const resposta = await fetch(
+      base.replace(/\/+$/, "") +
+        "/cliente/diamante-black/documentos?nivel=" +
+        encodeURIComponent(nivel),
+      {
+        headers: {
+          "x-diamante-black-key": chave,
+          "x-diamante-nivel": nivel,
+        },
+        signal: controle.signal,
+      });
+    if (!resposta.ok) throw new Error("Casa respondeu " + resposta.status);
+    const dados = await resposta.json().catch(() => ({}));
+    const lista = Array.isArray(dados) ? dados
+      : (dados.documentos || dados.livros || dados.inventario || []);
+    if (!Array.isArray(lista)) throw new Error("Casa sem lista");
+    return lista;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+async function fichaInventarioConjunto(docs, escolhidos, querLivros, nivel) {
+  let daCasa = null, falhaCasa = null;
+  try { daCasa = await buscarInventarioCasa(nivel); }
+  catch (erro) { falhaCasa = erro.message; }
+  if (!daCasa) {
+    const ficha = fichaInventarioOnix(docs, escolhidos, querLivros, nivel);
+    ficha.trecho = (ficha.trecho +
+      " O armario da Casa da Turquesa nao respondeu agora" +
+      (falhaCasa ? " (" + falhaCasa + ")" : "") +
+      ", entao esta conta e so do armario do Onix, sem inventar o outro.")
+      .slice(0, 2000);
+    return ficha;
+  }
+  const juntos = new Map();
+  const entrar = (doc, origem) => {
+    const nome = nomeBonito(doc.titulo);
+    const chaveNome = limpo(nome);
+    const atual = juntos.get(chaveNome);
+    if (atual) {
+      if (!atual.origens.includes(origem)) atual.origens.push(origem);
+      atual.livro = atual.livro || ehLivroConjunto(doc);
+    } else {
+      juntos.set(chaveNome, {
+        nome, origens: [origem], livro: ehLivroConjunto(doc),
+      });
+    }
+  };
+  for (const doc of daCasa) entrar(doc, "Casa");
+  for (const doc of docs) entrar(doc, "Ônix");
+  const todos = [...juntos.values()];
+  const livros = todos.filter((d) => d.livro);
+  const outros = todos.filter((d) => !d.livro);
+  const listar = (lista) => {
+    let texto = lista.map((d) =>
+      d.nome + " (" + d.origens.join("+") + ")").join("; ");
+    if (texto.length > 700)
+      texto = texto.slice(0, 700) + "... (e mais, lista cortada no teto)";
+    return texto || "nenhum";
+  };
+  const totalPedido = querLivros ? livros.length : todos.length;
+  const trecho =
+    "Inventario conjunto dos dois armarios como um so (nivel " +
+    nivel + "): " + todos.length + " documento(s) no total, sendo " +
+    livros.length + " livro(s). Livros: " + listar(livros) +
+    ". Outros documentos (nao sao livros): " + listar(outros) +
+    ". Na contagem pedida (" + (querLivros ? "livros" : "documentos") +
+    "), os dois armarios juntos tem " + totalPedido +
+    ". Responda com esta conta conjunta, sem repetir o mesmo " +
+    "titulo e sem contar documento de regras como livro.";
+  return {
+    titulo: "Inventário dos dois armários",
     trecho: trecho.slice(0, 2000), ordem: 0, nivel,
   };
 }

@@ -16,7 +16,27 @@ function confere(nome, condicao) {
 }
 
 const capturas = [];
+let casaDocumentosFalha = false;
 const cerebroFalso = http.createServer((req, res) => {
+  if (req.url.startsWith("/cliente/diamante-black/documentos")) {
+    capturas.push({ documentos_url: req.url, headers: req.headers });
+    if (casaDocumentosFalha) {
+      res.writeHead(500, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ ok: false, erro: "casa caiu" }));
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    if (!req.url.includes("nivel=so_pai"))
+      return res.end(JSON.stringify({ ok: true, documentos: [] }));
+    return res.end(JSON.stringify({
+      ok: true,
+      documentos: [
+        { titulo: "Orgulho e Preconceito", formato: "epub", nivel: "so_pai" },
+        { titulo: "Drácula", formato: "pdf", nivel: "so_pai" },
+        { titulo: "crime e castigo fiodor dostoievski", formato: "pdf", nivel: "so_pai" },
+        { titulo: "Regras do oficial e detalhe dos projetos", formato: "txt", nivel: "so_pai" },
+      ],
+    }));
+  }
   let dados = "";
   req.on("data", (p) => { dados += p; });
   req.on("end", () => {
@@ -60,18 +80,23 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
   const contagem = capturas[capturas.length - 1];
   const ficha = contagem.contexto_onix[0] || {};
-  confere("contagem de livros leva ficha do armario como 1o item",
+  confere("contagem leva ficha conjunta dos dois armarios como 1o item",
     contagem.contexto_onix.length >= 1 &&
-    ficha.titulo === "Inventário do armário do Ônix" &&
+    ficha.titulo === "Inventário dos dois armários" &&
     ficha.ordem === 0 && ficha.nivel === "so_pai");
-  confere("ficha traz o livro local so_pai e o total",
-    ficha.trecho.includes("crime e castigo fiodor dostoievski") &&
-    ficha.trecho.includes("1 livro(s)") &&
-    ficha.trecho.includes("armario do Onix tem 1"));
-  confere("ficha separa documento que nao e livro",
-    ficha.trecho.includes("anotacao do pai") &&
-    ficha.trecho.includes("nao sao livros") &&
-    ficha.trecho.includes("documento de regras nao e livro"));
+  confere("juncao: 2 da Casa + 1 local = 3 livros, sem duplicar",
+    ficha.trecho.includes("3 livro(s)") &&
+    ficha.trecho.includes("os dois armarios juntos tem 3") &&
+    ficha.trecho.includes("Orgulho e Preconceito (Casa)") &&
+    ficha.trecho.includes("Drácula (Casa)") &&
+    ficha.trecho.includes(
+      "crime e castigo fiodor dostoievski (Casa+Ônix)") &&
+    ficha.trecho.split("crime e castigo").length === 2);
+  confere("ficha separa documento que nao e livro, com origem",
+    ficha.trecho.includes("anotacao do pai (Ônix)") &&
+    ficha.trecho.includes(
+      "Regras do oficial e detalhe dos projetos (Casa)") &&
+    ficha.trecho.includes("nao sao livros"));
   confere("contexto respeita tetos da Turquesa (6 x 2000)",
     contagem.contexto_onix.length <= 6 &&
     contagem.contexto_onix.every((c) =>
@@ -81,13 +106,13 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
   await post("/chat", admin,
     { pergunta: "quais documentos tem ai?", nivel: "so_pai" });
   const docsCaptura = capturas[capturas.length - 1];
-  confere("contagem de documentos tambem leva a ficha",
+  confere("contagem de documentos tambem leva a ficha conjunta",
     docsCaptura.contexto_onix[0].titulo ===
-      "Inventário do armário do Ônix" &&
+      "Inventário dos dois armários" &&
     docsCaptura.contexto_onix[0].trecho
-      .includes("2 documento(s) no total") &&
+      .includes("5 documento(s) no total") &&
     docsCaptura.contexto_onix[0].trecho
-      .includes("armario do Onix tem 2"));
+      .includes("os dois armarios juntos tem 5"));
 
   await post("/chat", ligacao,
     { pergunta: "quantos livros voce tem?", nivel: "familia" });
@@ -95,7 +120,21 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
   confere("ficha familia nao vaza livro so_pai",
     familia.contexto_onix[0].nivel === "familia" &&
     !familia.contexto_onix[0].trecho.includes("crime e castigo") &&
-    familia.contexto_onix[0].trecho.includes("0 livro(s)"));
+    familia.contexto_onix[0].trecho.includes("0 livro(s)") &&
+    familia.contexto_onix[0].titulo === "Inventário dos dois armários");
+
+  casaDocumentosFalha = true;
+  await post("/chat", admin,
+    { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
+  const semCasa = capturas[capturas.length - 1];
+  confere("Casa nao responde: ficha so local avisando honestamente",
+    semCasa.contexto_onix[0].titulo ===
+      "Inventário do armário do Ônix" &&
+    semCasa.contexto_onix[0].trecho
+      .includes("crime e castigo fiodor dostoievski") &&
+    semCasa.contexto_onix[0].trecho
+      .includes("nao respondeu agora"));
+  casaDocumentosFalha = false;
 
   await post("/chat", admin,
     { pergunta: "quem e o Raskolnikov de Petersburgo?", nivel: "so_pai" });

@@ -135,3 +135,16 @@ final do livro, segredo barrado, correção virando regra, estado.
   Turquesa intactos (até 6 itens de 2.000 caracteres).
 - Prova: `node testes/teste-inventario.js` — 7 provas
   locais, mais as antigas inteiras.
+- Complemento do pai no mesmo dia: "Tem que juntar os dois
+  armário em um só". A contagem agora busca também o
+  inventário da Casa (`GET /cliente/diamante-black/
+  documentos`, chave-filha, nível na query e no cabeçalho,
+  timeout curto de 8s), junta com os documentos locais,
+  deduplica por título normalizado e manda a ficha
+  "Inventário dos dois armários" (total, nomes e origem
+  Casa/Ônix de cada um) no `contexto_onix`. Se a Casa não
+  responder, ficha só local avisando honestamente. Nada de
+  apagar ou mover banco: um só na visão do Diamante Black,
+  dois armários físicos atrás. Prova de junção (2 da Casa
+  + 1 local = 3, sem duplicar) e de falha honesta no
+  `teste-inventario.js`, agora 8 provas.

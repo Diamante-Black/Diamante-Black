@@ -16,6 +16,10 @@ function confere(nome, condicao) {
 
 const capturas = [];
 const cerebroFalso = http.createServer((req, res) => {
+  if (req.url.startsWith("/cliente/diamante-black/documentos")) {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ ok: true, documentos: [] }));
+  }
   let dados = "";
   req.on("data", (p) => { dados += p; });
   req.on("end", () => {
