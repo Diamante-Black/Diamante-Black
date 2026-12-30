@@ -362,3 +362,14 @@ final do livro, segredo barrado, correção virando regra, estado.
   viajam em base64 em lib/icones-pwa.js e o server entrega
   o PNG de verdade nas rotas /icone-*.png, igual ao arquivo
   em public/. Com isso a prova do PWA fecha 15/15.
+
+## Cara do Diamante Black no chat (2026-12-30)
+
+Pedido do pai: a imagem da cara dele (a mesma do icone PWA
+512) fica dentro dele. No chat, "Diamante Black, como vc e",
+"manda uma foto sua", "cade sua foto", "mostra sua cara" ou
+"manda a foto dele" devolve a foto dele com "Sou assim, pai"
+e recado "cara do Diamante Black" na tela, pela rota
+/cara-diamante-black.png (GET e HEAD). "Quem e voce" continua
+conversa com o cerebro, foto do pai continua foto do pai do
+armario e contagem de livros nao muda.

@@ -116,13 +116,19 @@ const servidor = http.createServer(async (req, res) => {
       "/icone-maskable-192.png": "image/png",
       "/icone-maskable-512.png": "image/png",
       "/sw.js": "text/javascript; charset=utf-8",
+      // Cara do Diamante Black 2026-12-30 (pedido do pai):
+      // a mesma imagem do icone 512, rota propria pro chat
+      // devolver quando pedirem foto dele/como ele e.
+      "/cara-diamante-black.png": "image/png",
     };
     if ((req.method === "GET" || req.method === "HEAD") &&
         arquivosPwa[url.pathname]) {
       // Icone vem do base64 de lib/icones-pwa.js (o push so
       // aceita texto); manifest e sw vem do arquivo em public.
-      const arquivo = ICONES_PWA[url.pathname]
-        ? Buffer.from(ICONES_PWA[url.pathname], "base64")
+      const chaveIcone = url.pathname === "/cara-diamante-black.png"
+        ? "/icone-512.png" : url.pathname;
+      const arquivo = ICONES_PWA[chaveIcone]
+        ? Buffer.from(ICONES_PWA[chaveIcone], "base64")
         : fs.readFileSync(
           path.join(__dirname, "public", url.pathname.slice(1)));
       res.writeHead(200, {

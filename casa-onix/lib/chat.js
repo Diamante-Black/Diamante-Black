@@ -1039,3 +1039,60 @@ async function buscarInventarioCasa(nivel) {
     clearTimeout(relogio);
   }
 }
+
+// Cara do Diamante Black 2026-12-30 (pedido do pai): a
+// imagem dele (a mesma do icone PWA 512) fica dentro dele.
+// "Diamante Black, como vc e", "manda uma foto sua", "cade
+// sua foto", "mostra sua cara", "manda a foto dele" -- do
+// jeito do pai, sem frase bonita -- devolve a foto dele com
+// resposta curta. Nao rouba conversa: "quem e voce" continua
+// conversa com o cerebro; foto do pai continua foto do pai
+// do armario; contagem de livros intacta.
+function ehPedidoCaraDele(pergunta) {
+  const p = limpo(pergunta);
+  if (ehContagem(p)) return false;
+  // Alvo e outra pessoa/coisa: nao e a cara dele.
+  if (/(foto|imagem|cara) (do|de) (pai|criador|anderson)|\bteu pai\b|\bseu pai\b|criador|anderson|louro|capa|livro/
+      .test(p)) return false;
+  return /\bcomo (vc|voce|tu) e\b/.test(p) ||
+    /\bcomo e (sua cara|voce|vc|ele|o diamante black)\b/.test(p) ||
+    /\b(foto|imagem) (sua|dele|do diamante black)\b/.test(p) ||
+    /\bsua (foto|imagem|cara)\b/.test(p) ||
+    /\bcara dele\b/.test(p) ||
+    /\b(mostra|manda|cade|quero ver)\b.{0,20}\bcara\b/.test(p) ||
+    /\bdiamante black\b.{0,30}\b(foto|imagem|cara)\b/.test(p);
+}
+async function responderChatCaraDele(
+  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (fotoBruta || !texto || SEGREDO.test(texto) ||
+      !ehPedidoCaraDele(texto))
+    return responderChatFotoPai(
+      armario, pergunta, nivel, historicoPassado, fotoBruta);
+  const resultado = {
+    resposta: nivel === "so_pai"
+      ? "Sou assim, pai. 💎 Tá aí minha cara embaixo."
+      : "Sou assim. 💎 Tá aí minha cara embaixo.",
+    cerebro_ligado: false,
+    origem_resposta: "cara_diamante_black",
+    pedacos_usados: 0,
+    documentos_usados: ["Diamante Black"],
+    imagem: {
+      url: "/cara-diamante-black.png",
+      titulo: "Diamante Black",
+    },
+  };
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: texto, resposta: resultado.resposta, nivel,
+      origem: "cara_diamante_black",
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+module.exports = { responderChat: responderChatCaraDele };
