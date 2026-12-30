@@ -290,6 +290,55 @@ const servidor = http.createServer(async (req, res) => {
       const resultado = await responderChat(armario, corpo.pergunta || "", nivel);
       return responder(res, resultado.erro ? 400 : 200, resultado);
     }
+    // Video 2026-12-30: videos guardados comprimidos, ficha
+    // sem dados e o video em si com suporte a Range (player
+    // do Poco busca pedaco). Nivel igual imagem: ligacao
+    // vale no nivel que a Casa mandar, sem chave 401.
+    if (req.method === "GET" && url.pathname === "/videos") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const nivel = nivelPedido(req, url.searchParams.get("nivel"));
+      return responder(res, 200,
+        { videos: await armario.listarVideos(nivel) });
+    }
+    if ((req.method === "GET" || req.method === "HEAD") &&
+        url.pathname.startsWith("/video/")) {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const nivel = nivelPedido(req, url.searchParams.get("nivel"));
+      const video = await armario.obterVideo(
+        decodeURIComponent(url.pathname.slice("/video/".length)),
+        nivel);
+      if (!video)
+        return responder(res, 404,
+          { erro: "video nao existe ou nivel nao alcanca" });
+      const total = video.dados.length;
+      const faixa = /^bytes=(\d*)-(\d*)$/
+        .exec(req.headers.range || "");
+      if (faixa && req.method === "GET") {
+        let inicio = faixa[1] ? Number(faixa[1]) : 0;
+        let fim = faixa[2] ? Number(faixa[2]) : total - 1;
+        if (inicio > fim || inicio >= total)
+          return responder(res, 416, { erro: "faixa invalida" });
+        fim = Math.min(fim, total - 1);
+        res.writeHead(206, {
+          "content-type": "video/mp4",
+          "content-length": fim - inicio + 1,
+          "content-range": "bytes " + inicio + "-" + fim +
+            "/" + total,
+          "accept-ranges": "bytes",
+          "cache-control": "private, no-store",
+        });
+        return res.end(video.dados.slice(inicio, fim + 1));
+      }
+      res.writeHead(200, {
+        "content-type": "video/mp4",
+        "content-length": total,
+        "accept-ranges": "bytes",
+        "cache-control": "private, no-store",
+      });
+      return res.end(req.method === "HEAD" ? undefined : video.dados);
+    }
     // Historico de conversa 2026-12-30 (pedido do pai): ver e
     // limpar as ultimas 20 trocas do nivel, com a mesma chave.
     // Limpar apaga so o historico da conversa daquele nivel;

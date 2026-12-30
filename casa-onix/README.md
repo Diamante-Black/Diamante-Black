@@ -373,3 +373,42 @@ e recado "cara do Diamante Black" na tela, pela rota
 /cara-diamante-black.png (GET e HEAD). "Quem e voce" continua
 conversa com o cerebro, foto do pai continua foto do pai do
 armario e contagem de livros nao muda.
+
+## Video comprimir e guardar (2026-12-30)
+
+Pedido do pai: mandar video, ele comprimir, guardar e
+devolver quando pedir, igual foto. O compressor mora em
+arquivo proprio separado, lib/video.js (126 linhas), sem
+misturar dentro de lib/arquivo.js (la so entrou o despacho
+por tipo). Comprime de verdade com ffmpeg: binario do
+ffmpeg-static baixado na instalacao (77 MB, instala em
+cerca de 20s no build do Render free); sem ele, usa o
+ffmpeg do sistema se existir. Saida mp4 640 de largura,
+24 fps, 1 thread pra caber nos 512 MB, audio 64k; se ainda
+passar de 10 MB, segunda passada 480 antes de desistir.
+Enviar arquivo aceita mp4/webm/mov/m4v (tambem dentro de
+ZIP) com titulo/etiquetas, em fatias como ja fazia, um
+trabalho pesado por vez. Guarda no Mongo (colecao videos)
+com ficha: titulo, etiquetas, nivel so-pai, tamanho
+antes/depois e duracao; duplicado reconhecido pela
+impressao do original, reenvio atualiza a ficha.
+Portas novas com a mesma chave: GET /videos (fichas) e
+GET/HEAD /video/:id (com Range pro player); sem chave 401.
+Chat devolve pedindo do jeito do pai ("manda o video
+do...", "cade o video...") com player na tela e recado
+"video do armario"; nao rouba foto do pai, cara dele,
+contagem nem conversa normal, e video que nao tem ele
+fala honesto sem inventar.
+Limites honestos ditos na tela: entrada ate 200 MB,
+duracao ate 5 minutos, guardado ate 10 MB, Mongo gratis
+512 MB no total. Passou disso, falha avisando simples,
+sem corte escondido (o video nunca e cortado). Sem
+variavel nova.
+Prova local testes/teste-video.js 20/20 com video real
+gerado na hora (12s 1280x720, 6.104.395 -> 379.394 bytes):
+entrou comprimido, ficha, mp4 devolvido, Range 206, chat
+pela frase do pai e por etiqueta, duplicado, nivel
+familia nao puxa so-pai e ligacao so_pai pega, mp3 pula
+avisando, mp4 falso falha honesto, foto do pai/cara/
+contagem intactos, tela com player e limite. Antigas
+inteiras verdes.

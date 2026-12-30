@@ -7,6 +7,9 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const sharp = require("sharp");
+// Video 2026-12-30: compressor em arquivo proprio separado
+// (lib/video.js), aqui so o despacho por tipo.
+const { VIDEO_EXT, comprimirVideo } = require("./video");
 sharp.cache(false); sharp.concurrency(1); // poupa a memoria do Render
 
 const FATIA_BYTES = 384 * 1024;
@@ -289,7 +292,7 @@ function processarZip(armario, caminho, nome, opcoes) {
             pulou.push({ nome: interno, motivo: "ZIP dentro de ZIP nao desdobro agora" });
             zip.readEntry(); return;
           }
-          if (![...TEXTO_EXT, ...IMAGEM_EXT, ".pdf"].includes(ext)) {
+          if (![...TEXTO_EXT, ...IMAGEM_EXT, ...VIDEO_EXT, ".pdf"].includes(ext)) {
             pulou.push({ nome: interno, motivo: "tipo nao suportado" });
             zip.readEntry(); return;
           }
@@ -318,6 +321,38 @@ function processarZip(armario, caminho, nome, opcoes) {
   });
 }
 
+
+// ---------- video: comprime no lib/video.js e guarda ----------
+async function processarVideo(armario, caminho, nome, opcoes) {
+  const antes = fs.statSync(caminho).size;
+  const titulo = (opcoes.titulo || nome).slice(0, 120);
+  if (SEGREDO.test(titulo + " " + nome))
+    return { nome, tipo: "video", titulo,
+      erro: "segredo nao entra no armario" };
+  const digital = await impressaoArquivo(caminho);
+  const comprimido = await comprimirVideo(caminho, antes);
+  try {
+    const dados = fs.readFileSync(comprimido.caminho);
+    const r = await armario.guardarVideo({
+      titulo, titulo_dado: opcoes.titulo || "", fonte: nome,
+      etiquetas: opcoes.etiquetas || [], nivel: "so_pai",
+      tamanho_antes: antes,
+      tamanho_depois: comprimido.tamanho_depois,
+      duracao_segundos: comprimido.duracao_segundos,
+      impressao_digital: digital, dados,
+    });
+    return { nome, tipo: "video", titulo: r.video.titulo,
+      duplicado: r.duplicado, video_id: r.video.id,
+      tamanho_antes: antes,
+      tamanho_depois: r.video.tamanho_depois,
+      duracao_segundos: r.video.duracao_segundos,
+      recado: r.video.titulo + ": video guardado comprimido (" +
+        antes + " -> " + r.video.tamanho_depois + " bytes, " +
+        r.video.duracao_segundos + "s)" +
+        (r.duplicado ? ", duplicado reconhecido" : "") };
+  } finally { fs.rmSync(comprimido.caminho, { force: true }); }
+}
+
 // ---------- despacho por tipo ----------
 async function processarArquivo(armario, caminho, nome, opcoes = {}, dentroZip = false) {
   const ext = path.extname(nome).toLowerCase();
@@ -330,6 +365,17 @@ async function processarArquivo(armario, caminho, nome, opcoes = {}, dentroZip =
   if (IMAGEM_EXT.includes(ext))
     return { entrou: [await processarImagem(armario, caminho, nome, opcoes)], pulou: [] };
   if (ext === ".pdf") return processarPdf(armario, caminho, nome, opcoes);
+  if (VIDEO_EXT.includes(ext)) {
+    try {
+      const r = await processarVideo(armario, caminho, nome, opcoes);
+      return r.erro
+        ? { entrou: [], pulou: [{ nome, motivo: r.erro }] }
+        : { entrou: [r], pulou: [] };
+    } catch (erro) {
+      return { entrou: [], pulou: [{ nome,
+        motivo: erroMongoCheio(erro).message }] };
+    }
+  }
   if (ext === ".zip" && !dentroZip) return processarZip(armario, caminho, nome, opcoes);
   if (ext === ".zip")
     return { entrou: [], pulou: [{ nome, motivo: "ZIP dentro de ZIP nao desdobro agora" }] };

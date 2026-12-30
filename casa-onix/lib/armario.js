@@ -459,3 +459,118 @@ Armario.prototype.limparHistoricoChat = async function (nivel = "so_pai") {
   }
   return { limpo: true, nivel, apagadas };
 };
+
+// Video 2026-12-30 (pedido do pai): video comprimido pelo
+// lib/video.js (arquivo separado) guardado no Mongo com
+// ficha, igual a imagem: titulo, etiquetas, nivel so-pai,
+// tamanho antes/depois e duracao. Duplicado reconhecido pela
+// impressao do arquivo original; reenvio com titulo/etiqueta
+// novos atualiza a ficha sem duplicar.
+function fichaVideo(v) {
+  return {
+    id: v.id, titulo: v.titulo, fonte: v.fonte, nivel: v.nivel,
+    etiquetas: v.etiquetas, tamanho_antes: v.tamanho_antes,
+    tamanho_depois: v.tamanho_depois,
+    duracao_segundos: v.duracao_segundos,
+    casa_origem: v.casa_origem, data_entrada: v.data_entrada,
+    estado: v.estado,
+  };
+}
+Armario.prototype.guardarVideo = async function (dados) {
+  const existente = this.db
+    ? await this.col("videos")
+        .findOne({ impressao_digital: dados.impressao_digital })
+    : (this.videos || []).find(
+        (v) => v.impressao_digital === dados.impressao_digital);
+  if (existente) {
+    const novas = (Array.isArray(dados.etiquetas)
+      ? dados.etiquetas : [])
+      .map((e) => String(e).slice(0, 120));
+    const etiquetas = [...new Set(
+      [...(existente.etiquetas || []), ...novas])].slice(0, 12);
+    const titulo = dados.titulo_dado
+      ? String(dados.titulo_dado).slice(0, 120) : existente.titulo;
+    if (titulo !== existente.titulo ||
+        etiquetas.join() !== (existente.etiquetas || []).join()) {
+      existente.titulo = titulo;
+      existente.etiquetas = etiquetas;
+      if (this.db) await this.col("videos").updateOne(
+        { id: existente.id }, { $set: { titulo, etiquetas } });
+    }
+    return { duplicado: true, video: fichaVideo(existente) };
+  }
+  const video = {
+    id: crypto.randomUUID(),
+    titulo: String(dados.titulo || "sem titulo").slice(0, 120),
+    fonte: String(dados.fonte || "").slice(0, 200),
+    nivel: NIVEIS[dados.nivel] !== undefined ? dados.nivel : "so_pai",
+    etiquetas: (Array.isArray(dados.etiquetas)
+      ? dados.etiquetas : []).slice(0, 12)
+      .map((e) => String(e).slice(0, 120)),
+    tamanho_antes: dados.tamanho_antes || 0,
+    tamanho_depois: dados.tamanho_depois || dados.dados.length,
+    duracao_segundos: dados.duracao_segundos || null,
+    impressao_digital: dados.impressao_digital,
+    casa_origem: "onix", data_entrada: new Date().toISOString(),
+    estado: "ativo", dados_base64: dados.dados.toString("base64"),
+  };
+  if (this.db) await this.col("videos").insertOne(video);
+  else { if (!this.videos) this.videos = []; this.videos.push(video); }
+  return { duplicado: false, video: fichaVideo(video) };
+};
+Armario.prototype.listarVideos = async function (
+  nivelQuemPergunta = "so_pai", limite = 50) {
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const videos = this.db
+    ? await this.col("videos").find({})
+        .project({ dados_base64: 0 }).sort({ _id: -1 })
+        .limit(Math.min(limite, 50)).toArray()
+    : (this.videos || []).slice(-50).reverse();
+  return videos.filter((v) => (NIVEIS[v.nivel] ?? 2) <= teto)
+    .map(fichaVideo);
+};
+Armario.prototype.obterVideo = async function (
+  id, nivelQuemPergunta = "so_pai") {
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const video = this.db
+    ? await this.col("videos").findOne({ id })
+    : (this.videos || []).find((v) => v.id === id);
+  if (!video || (NIVEIS[video.nivel] ?? 2) > teto) return null;
+  return { ficha: fichaVideo(video),
+    dados: Buffer.from(video.dados_base64, "base64") };
+};
+Armario.prototype.buscarVideo = async function (
+  pergunta, nivelQuemPergunta = "so_pai") {
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const termos = palavras(pergunta).filter((p) => ![
+    "manda", "cade", "mostra", "quero", "video", "videos",
+    "aqui", "esse", "essa", "aquele", "aquela",
+  ].includes(p));
+  let melhor = null;
+  const avaliar = (v) => {
+    if ((NIVEIS[v.nivel] ?? 2) > teto) return;
+    const corpo = palavras([v.titulo, v.fonte,
+      (v.etiquetas || []).join(" ")].join(" "));
+    let pontos = termos.filter((t) => corpo.includes(t)).length;
+    // Sem termo que case: so devolve se houver um video so
+    // naquele nivel, sem chutar entre varios.
+    if (!pontos && termos.length) return;
+    if (!/\.(mp4|webm|mov|m4v)$/i.test(String(v.titulo || "")))
+      pontos += 2;
+    if ((v.etiquetas || []).length) pontos += 1;
+    if (!melhor || pontos > melhor.pontos)
+      melhor = { ...fichaVideo(v), pontos };
+  };
+  if (this.db) {
+    const cursor = this.col("videos").find({})
+      .project({ dados_base64: 0 }).batchSize(50);
+    for await (const video of cursor) avaliar(video);
+  } else {
+    for (const video of (this.videos || [])) avaliar(video);
+  }
+  if (melhor && !termos.length) {
+    const todos = await this.listarVideos(nivelQuemPergunta, 50);
+    if (todos.length !== 1) return null;
+  }
+  return melhor;
+};

@@ -1096,3 +1096,56 @@ async function responderChatCaraDele(
   return resultado;
 }
 module.exports = { responderChat: responderChatCaraDele };
+
+// Video 2026-12-30 (pedido do pai): video comprimido e
+// guardado no armario volta quando ele pede do jeito dele:
+// "manda o video do...", "cade o video...", "mostra o
+// video...". Nao rouba foto do pai (sem a palavra video nao
+// entra aqui), cara dele, contagem nem conversa normal.
+// Pediu video e nao tem: fala honesto, sem inventar.
+function ehPedidoVideo(pergunta) {
+  const p = limpo(pergunta);
+  if (ehContagem(p)) return false;
+  if (!/\bvideos?\b/.test(p)) return false;
+  return /\b(manda|mostra|cade|quero ver|devolve|passa|envia)\b/.test(p) ||
+    /\bvideos? (do|da|de|dele|seu)\b/.test(p);
+}
+async function responderChatVideo(
+  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (fotoBruta || !texto || SEGREDO.test(texto) ||
+      !ehPedidoVideo(texto))
+    return responderChatCaraDele(
+      armario, pergunta, nivel, historicoPassado, fotoBruta);
+  const video = await armario.buscarVideo(texto, nivel);
+  const resultado = video ? {
+    resposta: "Achei no armário: " + video.titulo +
+      ". Tá aí embaixo, aperta o play. 🎬",
+    cerebro_ligado: false,
+    origem_resposta: "video_armario",
+    pedacos_usados: 0,
+    documentos_usados: [video.titulo],
+    video: { id: video.id, titulo: video.titulo },
+  } : {
+    resposta: "Não achei esse vídeo no armário, pai. " +
+      "Manda ele pelo enviar arquivo, com título e etiqueta, " +
+      "que eu comprimo, guardo e devolvo quando pedir.",
+    cerebro_ligado: false,
+    origem_resposta: "video_nao_achado",
+    pedacos_usados: 0,
+    documentos_usados: [],
+  };
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: texto, resposta: resultado.resposta, nivel,
+      origem: resultado.origem_resposta,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+module.exports = { responderChat: responderChatVideo };

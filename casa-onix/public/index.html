@@ -53,8 +53,9 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button onclick="buscar()">Buscar</button>
 <input id="arquivo-titulo" placeholder="Título do arquivo (opcional) Ex.: Pai criador Anderson">
 <input id="arquivo-etiquetas" placeholder="Etiquetas (opcional, separadas por vírgula) Ex.: pai, criador">
-<input id="arquivo" type="file" accept=".pdf,.txt,.md,.json,.csv,.zip,.jpg,.jpeg,.png,.webp,.gif">
+<input id="arquivo" type="file" accept=".pdf,.txt,.md,.json,.csv,.zip,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.m4v">
 <button onclick="enviarArquivo()">Enviar arquivo (sem teto)</button>
+<p>🎬 Vídeo (mp4/webm/mov até 5 min): comprimo e guardo no armário. Limite honesto: o Mongo grátis tem 512 MB no total, vídeo guardado até 10 MB; grande demais eu aviso, sem cortar escondido.</p>
 <p id="recado-arquivo"></p>
 <button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
 <img id="ultima-imagem" alt="Última imagem guardada no armário">
@@ -70,6 +71,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <p id="chat-meta"></p>
 <div id="chat-fontes"></div>
 <img id="chat-imagem" alt="Imagem guardada no armário">
+<video id="chat-video" controls playsinline style="width:100%;border-radius:12px;margin:8px 0;display:none"></video>
 <p id="chat-historico-recado">Histórico ligado: ele lembra das últimas 20 trocas desta conversa.</p>
 <button class="discreto" onclick="limparHistorico()">Limpar histórico</button>
 <pre id="saida">Pronto.</pre>
@@ -372,6 +374,7 @@ async function enviarChat(){
   const querPesquisa=/pesquisa|busca no google|noticia de hoje|preco atual|cotacao|placar/i.test(pergunta);
   resposta.textContent=foto?'Olhando a foto...':(querPesquisa?'Pesquisando na internet...':'Procurando no armário...');
   meta.textContent='';img.style.display='none';
+  const vid=document.getElementById('chat-video');vid.style.display='none';vid.removeAttribute('src');
   document.getElementById('chat-fontes').textContent='';
   try{
     const corpo={pergunta:pergunta,nivel:'so_pai'};
@@ -409,7 +412,7 @@ async function enviarChat(){
     if(d.pedacos_usados)partes.push(d.pedacos_usados+' pedaço(s) do armário');
     if(d.documentos_usados&&d.documentos_usados.length)
       partes.push('de: '+d.documentos_usados.join(', '));
-    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='cara_diamante_black'?'cara do Diamante Black':(d.imagem?'foto do armário':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':(d.origem_resposta==='foto_armario'?'foto do armário':'ainda sem cérebro ligado aqui'))))));
+    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='video_armario'?'🎬 vídeo do armário':(d.origem_resposta==='cara_diamante_black'?'cara do Diamante Black':(d.imagem?'foto do armário':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':(d.origem_resposta==='foto_armario'?'foto do armário':'ainda sem cérebro ligado aqui')))))));
     if(d.historico_trocas)partes.push('lembrando '+d.historico_trocas+' troca(s)');
     meta.textContent=partes.join(' · ');
     mostrarFontesChat(d.pesquisa);
@@ -417,6 +420,10 @@ async function enviarChat(){
     if(d.imagem&&(d.imagem.id||d.imagem.url)){
       const fotoGuardada=await fetch(d.imagem.url||('/imagem/'+d.imagem.id),{headers:{'x-onix-key':chave}});
       if(fotoGuardada.ok){img.src=URL.createObjectURL(await fotoGuardada.blob());img.style.display='block';}
+    }
+    if(d.video&&d.video.id){
+      const videoGuardado=await fetch('/video/'+d.video.id,{headers:{'x-onix-key':chave}});
+      if(videoGuardado.ok){vid.src=URL.createObjectURL(await videoGuardado.blob());vid.style.display='block';}
     }
   }catch(erro){
     campo.value=pergunta;
