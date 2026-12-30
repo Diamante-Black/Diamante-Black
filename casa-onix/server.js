@@ -4,6 +4,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { Armario } = require("./lib/armario");
+const { iniciarUpload, receberFatia, finalizarUpload } = require("./lib/arquivo");
 
 const armario = new Armario();
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
@@ -83,6 +84,45 @@ const servidor = http.createServer(async (req, res) => {
       if (!ehAdmin(req) && !ehLigacao(req))
         return responder(res, 401, { erro: "sem chave" });
       return responder(res, 200, await armario.estado());
+    }
+    // Item 2: arquivo em fatias (so admin alimenta) e imagens guardadas.
+    if (req.method === "POST" && url.pathname === "/arquivo/iniciar") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      const corpo = await lerCorpo(req);
+      const resultado = iniciarUpload(corpo);
+      return responder(res, resultado.erro ? 400 : 200, resultado);
+    }
+    if (req.method === "POST" && url.pathname === "/arquivo/fatia") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      const resultado = await receberFatia(req,
+        req.headers["x-upload-id"] || "", Number(req.headers["x-fatia-numero"]));
+      return responder(res, resultado.erro ? (resultado.codigo || 400) : 200, resultado);
+    }
+    if (req.method === "POST" && url.pathname === "/arquivo/finalizar") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      const corpo = await lerCorpo(req);
+      const resultado = await finalizarUpload(armario, corpo.upload_id || "");
+      return responder(res, resultado.erro ? (resultado.codigo || 400) : 200, resultado);
+    }
+    if (req.method === "GET" && url.pathname === "/imagens") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const nivel = ehAdmin(req) ? (url.searchParams.get("nivel") || "so_pai") : "familia";
+      return responder(res, 200, { imagens: await armario.listarImagens(nivel) });
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/imagem/")) {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const nivel = ehAdmin(req) ? "so_pai" : "familia";
+      const imagem = await armario.obterImagem(
+        decodeURIComponent(url.pathname.slice("/imagem/".length)), nivel);
+      if (!imagem) return responder(res, 404, { erro: "imagem nao existe ou nivel nao alcanca" });
+      res.writeHead(200, {
+        "content-type": "image/jpeg",
+        "content-length": imagem.dados.length,
+        "cache-control": "private, no-store",
+      });
+      return res.end(imagem.dados);
     }
     return responder(res, 404, { erro: "porta nao existe" });
   } catch (erro) {

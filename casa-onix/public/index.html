@@ -13,6 +13,8 @@ button{background:#e8e8f0;color:#111;font-weight:700}
 pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 .discreto{background:transparent;color:#b9b9c7;font-weight:400;font-size:14px}
 #recado-chave{color:#9fe8b1;min-height:20px;margin:4px 0}
+#ultima-imagem{width:100%;border-radius:12px;margin:8px 0;display:none}
+#recado-arquivo{color:#9fe8b1;min-height:20px;margin:4px 0;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -27,6 +29,11 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button onclick="alimentar()">Alimentar</button>
 <input id="pergunta" placeholder="Pergunta para buscar no armário">
 <button onclick="buscar()">Buscar</button>
+<input id="arquivo" type="file" accept=".pdf,.txt,.md,.json,.csv,.zip,.jpg,.jpeg,.png,.webp,.gif">
+<button onclick="enviarArquivo()">Enviar arquivo (sem teto)</button>
+<p id="recado-arquivo"></p>
+<button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
+<img id="ultima-imagem" alt="Última imagem guardada no armário">
 <pre id="saida">Pronto.</pre>
 <script>
 const saida=document.getElementById('saida');
@@ -62,6 +69,58 @@ function alimentar(){chamar('/alimentar',{
   texto:document.getElementById('texto').value,nivel:'so_pai'});}
 function buscar(){chamar('/buscar',{
   pergunta:document.getElementById('pergunta').value,nivel:'so_pai'});}
+const recadoArquivo=document.getElementById('recado-arquivo');
+async function enviarArquivo(){
+  const arquivo=document.getElementById('arquivo').files[0];
+  const chave=document.getElementById('chave').value;
+  if(!arquivo){recadoArquivo.textContent='Escolhe um arquivo primeiro';return;}
+  if(!chave){recadoArquivo.textContent='Cola e salva a chave primeiro';return;}
+  try{
+    recadoArquivo.textContent='Começando o envio de '+arquivo.name+'...';
+    const inicio=await fetch('/arquivo/iniciar',{method:'POST',headers:{
+      'content-type':'application/json','x-onix-key':chave},
+      body:JSON.stringify({nome:arquivo.name,tamanho:arquivo.size})});
+    const dadosInicio=await inicio.json();
+    if(!inicio.ok)throw new Error(dadosInicio.erro||'nao comecou');
+    const fatia=dadosInicio.fatia_bytes||393216;
+    const total=Math.max(1,Math.ceil(arquivo.size/fatia));
+    for(let n=0;n<total;n++){
+      const parte=arquivo.slice(n*fatia,(n+1)*fatia);
+      const r=await fetch('/arquivo/fatia',{method:'POST',headers:{
+        'x-onix-key':chave,'x-upload-id':dadosInicio.upload_id,
+        'x-fatia-numero':String(n)},body:parte});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.erro||'fatia falhou');
+      recadoArquivo.textContent='Enviando '+arquivo.name+': fatia '+(n+1)+' de '+total;
+    }
+    recadoArquivo.textContent='Guardando no armário, um instante...';
+    const fim=await fetch('/arquivo/finalizar',{method:'POST',headers:{
+      'content-type':'application/json','x-onix-key':chave},
+      body:JSON.stringify({upload_id:dadosInicio.upload_id})});
+    const resultado=await fim.json();
+    if(!fim.ok)throw new Error(resultado.erro||'nao guardou');
+    const linhas=[];
+    for(const e of resultado.entrou||[])linhas.push('✅ '+(e.recado||e.titulo));
+    for(const p of resultado.pulou||[])linhas.push('⏭️ Pulei '+p.nome+': '+p.motivo);
+    recadoArquivo.textContent=linhas.join('\n')||'Nada entrou, sem inventar.';
+  }catch(erro){recadoArquivo.textContent='Falha honesta: '+erro.message;}
+}
+async function mostrarUltimaImagem(){
+  const chave=document.getElementById('chave').value;
+  try{
+    const r=await fetch('/imagens',{headers:{'x-onix-key':chave}});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.erro||'sem lista');
+    if(!d.imagens.length){recadoArquivo.textContent='Nenhuma imagem guardada ainda';return;}
+    const ultima=d.imagens[0];
+    const foto=await fetch('/imagem/'+ultima.id,{headers:{'x-onix-key':chave}});
+    if(!foto.ok)throw new Error('imagem nao voltou');
+    const img=document.getElementById('ultima-imagem');
+    img.src=URL.createObjectURL(await foto.blob());
+    img.style.display='block';
+    recadoArquivo.textContent='🖼️ '+ultima.titulo+' ('+ultima.tamanho_depois+' bytes comprimida)';
+  }catch(erro){recadoArquivo.textContent='Falha honesta: '+erro.message;}
+}
 </script>
 </body>
 </html>

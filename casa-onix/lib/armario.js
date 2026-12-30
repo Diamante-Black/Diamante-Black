@@ -27,6 +27,7 @@ class Armario {
     this.documentos = [];
     this.pedacos = [];
     this.regras = [];
+    this.imagens = [];
     this.db = null;
   }
   async ligar() {
@@ -125,6 +126,84 @@ class Armario {
     return { achados, regras };
   }
 
+  // Item 2: arquivo grande em lotes e imagens comprimidas.
+  async documentoPorImpressao(digital) {
+    const doc = this.db
+      ? await this.col("documentos").findOne({ impressao_digital: digital })
+      : this.documentos.find((d) => d.impressao_digital === digital);
+    return doc ? ficha(doc) : null;
+  }
+  novoDocumentoArquivo({ titulo, fonte, nivel, etiquetas, impressao_digital }) {
+    return {
+      id: crypto.randomUUID(), titulo: String(titulo || "sem titulo").slice(0, 120),
+      fonte: String(fonte || "").slice(0, 200),
+      nivel: NIVEIS[nivel] !== undefined ? nivel : "so_pai",
+      etiquetas: (Array.isArray(etiquetas) ? etiquetas : []).slice(0, 12)
+        .map((e) => String(e).slice(0, 40)),
+      casa_origem: "onix", data_entrada: new Date().toISOString(),
+      quantidade_pedacos: 0, total_caracteres: 0,
+      impressao_digital, estado: "ativo", versao: 1,
+    };
+  }
+  async guardarPedacos(doc, textos) {
+    const regs = textos.map((trecho) => ({
+      documento_id: doc.id, titulo: doc.titulo, nivel: doc.nivel,
+      ordem: doc.quantidade_pedacos++, texto: trecho, casa_origem: "onix",
+    }));
+    if (this.db) {
+      for (let i = 0; i < regs.length; i += 50)
+        await this.col("pedacos").insertMany(regs.slice(i, i + 50));
+    } else this.pedacos.push(...regs);
+  }
+  async registrarDocumento(doc) {
+    if (this.db) await this.col("documentos").insertOne(doc);
+    else this.documentos.push(doc);
+    return ficha(doc);
+  }
+  async apagarPedacosDocumento(documentoId) {
+    if (this.db) await this.col("pedacos").deleteMany({ documento_id: documentoId });
+    else this.pedacos = this.pedacos.filter((p) => p.documento_id !== documentoId);
+  }
+  async guardarImagem(dados) {
+    const existente = this.db
+      ? await this.col("imagens").findOne({ impressao_digital: dados.impressao_digital })
+      : this.imagens.find((i) => i.impressao_digital === dados.impressao_digital);
+    if (existente) return { duplicado: true, imagem: fichaImagem(existente) };
+    const imagem = {
+      id: crypto.randomUUID(), titulo: String(dados.titulo || "sem titulo").slice(0, 120),
+      fonte: String(dados.fonte || "").slice(0, 200),
+      nivel: NIVEIS[dados.nivel] !== undefined ? dados.nivel : "so_pai",
+      etiquetas: (Array.isArray(dados.etiquetas) ? dados.etiquetas : []).slice(0, 12)
+        .map((e) => String(e).slice(0, 40)),
+      origem: dados.origem || "imagem_solta", pagina: dados.pagina || null,
+      documento_titulo: dados.documento_titulo || null,
+      tamanho_antes: dados.tamanho_antes || 0,
+      tamanho_depois: dados.tamanho_depois || dados.dados.length,
+      impressao_digital: dados.impressao_digital, casa_origem: "onix",
+      data_entrada: new Date().toISOString(), estado: "ativo",
+      dados_base64: dados.dados.toString("base64"),
+    };
+    if (this.db) await this.col("imagens").insertOne(imagem);
+    else this.imagens.push(imagem);
+    return { duplicado: false, imagem: fichaImagem(imagem) };
+  }
+  async listarImagens(nivelQuemPergunta = "so_pai", limite = 50) {
+    const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+    const imagens = this.db
+      ? await this.col("imagens").find({}).sort({ _id: -1 })
+          .limit(Math.min(limite, 50)).toArray()
+      : this.imagens.slice(-50).reverse();
+    return imagens.filter((i) => (NIVEIS[i.nivel] ?? 2) <= teto).map(fichaImagem);
+  }
+  async obterImagem(id, nivelQuemPergunta = "so_pai") {
+    const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+    const imagem = this.db
+      ? await this.col("imagens").findOne({ id })
+      : this.imagens.find((i) => i.id === id);
+    if (!imagem || (NIVEIS[imagem.nivel] ?? 2) > teto) return null;
+    return { ficha: fichaImagem(imagem), dados: Buffer.from(imagem.dados_base64, "base64") };
+  }
+
   async listar(limite = 50) {
     const docs = this.db
       ? await this.col("documentos").find({}).sort({ _id: -1 })
@@ -140,11 +219,13 @@ class Armario {
         documentos: await this.col("documentos").countDocuments(),
         pedacos: await this.col("pedacos").countDocuments(),
         regras: await this.col("regras").countDocuments(),
+        imagens: await this.col("imagens").countDocuments(),
       };
     }
     return {
       modo: this.modo, documentos: this.documentos.length,
       pedacos: this.pedacos.length, regras: this.regras.length,
+      imagens: this.imagens.length,
     };
   }
 }
@@ -158,6 +239,16 @@ function ficha(d) {
     total_caracteres: d.total_caracteres,
     impressao_digital: d.impressao_digital,
     estado: d.estado, versao: d.versao,
+  };
+}
+
+function fichaImagem(i) {
+  return {
+    id: i.id, titulo: i.titulo, fonte: i.fonte, nivel: i.nivel,
+    etiquetas: i.etiquetas, origem: i.origem, pagina: i.pagina,
+    documento_titulo: i.documento_titulo, tamanho_antes: i.tamanho_antes,
+    tamanho_depois: i.tamanho_depois, casa_origem: i.casa_origem,
+    data_entrada: i.data_entrada, estado: i.estado,
   };
 }
 
