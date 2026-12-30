@@ -79,7 +79,8 @@ const servidor = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/") {
       const pagina = fs.readFileSync(path.join(__dirname, "public", "index.html"), "utf8");
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store" });
       return res.end(pagina);
     }
     if (!LIGADO()) return responder(res, 503, { erro: "casa do Onix desligada" });

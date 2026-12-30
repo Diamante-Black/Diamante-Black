@@ -96,7 +96,8 @@ async function responderChat(armario, pergunta, nivel = "so_pai") {
     if (imagem) return {
       resposta: "Achei no armário: " + nomeBonito(imagem.documento_titulo || imagem.titulo) +
         (imagem.pagina ? ", página " + imagem.pagina : "") + ". Tá aí embaixo.",
-      cerebro_ligado: false, pedacos_usados: 0,
+      cerebro_ligado: false, origem_resposta: "foto_armario",
+      pedacos_usados: 0,
       documentos_usados: [imagem.documento_titulo || imagem.titulo],
       imagem: { id: imagem.id, titulo: imagem.titulo, pagina: imagem.pagina },
     };
@@ -239,7 +240,8 @@ async function responderChatAjustado(armario, pergunta, nivel = "so_pai", histor
     if (imagem) return {
       resposta: "Achei no armário: " + nomeBonito(imagem.documento_titulo || imagem.titulo) +
         (imagem.pagina ? ", página " + imagem.pagina : "") + ". Tá aí embaixo.",
-      cerebro_ligado: false, pedacos_usados: 0,
+      cerebro_ligado: false, origem_resposta: "foto_armario",
+      pedacos_usados: 0,
       documentos_usados: [imagem.documento_titulo || imagem.titulo],
       imagem: { id: imagem.id, titulo: imagem.titulo, pagina: imagem.pagina },
     };

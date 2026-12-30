@@ -55,7 +55,7 @@ function iniciarUpload({ nome, tamanho, titulo, etiquetas }) {
   envios.set(id, {
     caminho, nome, titulo: String(titulo || "").slice(0, 120),
     etiquetas: (Array.isArray(etiquetas) ? etiquetas : []).slice(0, 12)
-      .map((e) => String(e).slice(0, 40)),
+      .map((e) => String(e).slice(0, 120)),
     tamanho: Number(tamanho) || 0, recebido: 0, proxima: 0, criado: Date.now(),
   });
   return { upload_id: id, fatia_bytes: FATIA_BYTES, nome };

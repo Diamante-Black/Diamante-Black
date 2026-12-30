@@ -47,7 +47,7 @@ class Armario {
     titulo = String(titulo || "sem titulo").slice(0, 120);
     fonte = String(fonte || "").slice(0, 200);
     etiquetas = (Array.isArray(etiquetas) ? etiquetas : []).slice(0, 12)
-      .map((e) => String(e).slice(0, 40));
+      .map((e) => String(e).slice(0, 120));
     texto = String(texto || "");
     if (!texto.trim()) return { erro: "texto vazio" };
     if (!semSegredo(titulo, fonte, etiquetas.join(" "), texto.slice(0, 4000)))
@@ -139,7 +139,7 @@ class Armario {
       fonte: String(fonte || "").slice(0, 200),
       nivel: NIVEIS[nivel] !== undefined ? nivel : "so_pai",
       etiquetas: (Array.isArray(etiquetas) ? etiquetas : []).slice(0, 12)
-        .map((e) => String(e).slice(0, 40)),
+        .map((e) => String(e).slice(0, 120)),
       casa_origem: "onix", data_entrada: new Date().toISOString(),
       quantidade_pedacos: 0, total_caracteres: 0,
       impressao_digital, estado: "ativo", versao: 1,
@@ -172,7 +172,7 @@ class Armario {
       // Reenvio com titulo/etiquetas novos atualiza a ficha,
       // sem duplicar a imagem nem apagar o que ja tinha.
       const novas = (Array.isArray(dados.etiquetas) ? dados.etiquetas : [])
-        .map((e) => String(e).slice(0, 40));
+        .map((e) => String(e).slice(0, 120));
       const etiquetas = [...new Set([...(existente.etiquetas || []), ...novas])]
         .slice(0, 12);
       const titulo = dados.titulo_dado
@@ -191,7 +191,7 @@ class Armario {
       fonte: String(dados.fonte || "").slice(0, 200),
       nivel: NIVEIS[dados.nivel] !== undefined ? dados.nivel : "so_pai",
       etiquetas: (Array.isArray(dados.etiquetas) ? dados.etiquetas : []).slice(0, 12)
-        .map((e) => String(e).slice(0, 40)),
+        .map((e) => String(e).slice(0, 120)),
       origem: dados.origem || "imagem_solta", pagina: dados.pagina || null,
       documento_titulo: dados.documento_titulo || null,
       tamanho_antes: dados.tamanho_antes || 0,

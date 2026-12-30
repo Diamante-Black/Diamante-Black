@@ -255,3 +255,26 @@ final do livro, segredo barrado, correção virando regra, estado.
 - Prova: `node testes/teste-foto-pai.js` — 12 provas
   locais com as frases reais do pai, mais as antigas
   inteiras.
+
+## Recado da foto e titulo inteiro (2026-12-30)
+
+- Print do pai: "cade teu pai manda ai" devolveu a foto
+  certa com titulo dado, mas embaixo ainda dizia "ainda sem
+  cerebro ligado aqui" (tela aberta/cache de antes do
+  conserto, sem o ramo foto_armario) e o titulo veio cortado
+  no meio da palavra ("...Black Ande"): o teto de etiqueta
+  era 40 caracteres.
+- Agora: resposta com imagem guardada marca "foto do
+  armario" na tela mesmo sem origem_resposta, os caminhos
+  antigos de pedido de imagem tambem marcam
+  origem_resposta foto_armario, e a pagina vai com
+  cache-control no-store pro Poco nao ficar com tela velha
+  depois do deploy.
+- Teto de etiqueta subiu de 40 pra 120 caracteres, igual ao
+  titulo: nome dado pelo pai cabe inteiro, sem cortar no
+  meio da palavra. Ficha antiga cortada se corrige
+  reenviando a mesma foto com titulo/etiquetas (atualiza
+  sem duplicar).
+- Prova: `node testes/teste-foto-recado-titulo.js` — 7
+  provas locais com a frase exata do print, mais as antigas
+  inteiras.
