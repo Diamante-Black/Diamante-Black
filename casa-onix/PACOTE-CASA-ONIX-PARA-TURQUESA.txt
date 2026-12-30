@@ -1,0 +1,40 @@
+PACOTE - CASA DO ONIX, ESTRUTURA CONSTRUIDA
+Data: 2026-12-30
+Do Onix para a Turquesa, levado pelo oficial. Sem chave nenhuma.
+
+O oficial pulou o resto do mapa da Fase 0 e mandou construir
+a estrutura. Construi so acrescentando, pasta nova casa-onix,
+sem tocar em nada que ja funciona.
+
+O QUE ENTROU
+- server.js: portas /health, /alimentar, /corrigir, /buscar,
+  /documentos, /estado e tela simples.
+- lib/armario.js: MongoDB novo quando MONGODB_URI existe;
+  sem URI, memoria local so de teste, dito no /health.
+  Alimentar em pedacos de 2.000 caracteres, ficha completa,
+  impressao digital contra duplicado, segredo barrado,
+  correcao virando regra so-pai, busca respeitando nivel.
+- public/index.html: tela simples de alimentar e buscar.
+- testes/teste-casa.js: prova local.
+
+PROVA LOCAL: 9/9
+health honesto, 401 sem chave, alimentar em pedacos,
+duplicado reconhecido, ligacao nao puxa so-pai, busca acha
+o final do livro, segredo barrado, correcao vira regra,
+estado contando documentos e pedacos.
+
+DECISAO MINHA PARA REVISAR
+A chave de ligacao (Turquesa buscar no Onix) nasce sem ler
+memoria so-pai: teto familia. Se o oficial quiser so-pai
+pela ligacao depois, e aprovacao separada dele.
+
+O QUE FALTA, NADA FEITO AINDA
+- Publicar no GitHub Diamante-Black: espera o "pode" dele.
+- Criar o MongoDB novo no e-mail que nao tem Mongo:
+  o oficial sabe onde criar; cluster gratis M0, sem cartao.
+- Criar o servico no Render e variaveis uma por vez no Poco.
+- Ligar busca conjunta: fase depois, com prova.
+
+Nao recebi Chave Mestra nem copia de chave de API.
+Codigo so cresceu. Nada foi apagado.
+Assinado: Onix.

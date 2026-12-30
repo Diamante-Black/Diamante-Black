@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa do Ônix — Diamante Black</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b0b10;color:#f2f2f5;margin:0;padding:20px}
+h1{font-size:22px} p{color:#b9b9c7;line-height:1.5}
+input,textarea,button{width:100%;box-sizing:border-box;margin:8px 0;padding:14px;
+border-radius:12px;border:1px solid #333;background:#17171f;color:#fff;font-size:16px}
+button{background:#e8e8f0;color:#111;font-weight:700}
+pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
+</style>
+</head>
+<body>
+<h1>🖤 Casa do Ônix</h1>
+<p>Segundo armário do Diamante Black. Alimentar e buscar com a chave da casa.</p>
+<input id="chave" type="password" placeholder="Chave da casa do Ônix">
+<input id="titulo" placeholder="Título do conteúdo">
+<textarea id="texto" rows="6" placeholder="Texto para alimentar"></textarea>
+<button onclick="alimentar()">Alimentar</button>
+<input id="pergunta" placeholder="Pergunta para buscar no armário">
+<button onclick="buscar()">Buscar</button>
+<pre id="saida">Pronto.</pre>
+<script>
+const saida=document.getElementById('saida');
+async function chamar(rota,corpo){
+  const r=await fetch(rota,{method:'POST',headers:{
+    'content-type':'application/json',
+    'x-onix-key':document.getElementById('chave').value},
+    body:JSON.stringify(corpo)});
+  saida.textContent=JSON.stringify(await r.json(),null,2);
+}
+function alimentar(){chamar('/alimentar',{
+  titulo:document.getElementById('titulo').value,
+  texto:document.getElementById('texto').value,nivel:'so_pai'});}
+function buscar(){chamar('/buscar',{
+  pergunta:document.getElementById('pergunta').value,nivel:'so_pai'});}
+</script>
+</body>
+</html>
