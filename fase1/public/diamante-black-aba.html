@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diamante Black</title>
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; background:#0b0b10; color:#f2f2f5; }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:8px 0 4px; }
+  .sub { color:#b9b9c7; font-size:14px; margin-bottom:16px; }
+  label { display:block; font-size:14px; margin:14px 0 6px; color:#d8d8e2; }
+  input, textarea { width:100%; box-sizing:border-box; padding:12px; font-size:16px;
+    border:1px solid #333344; border-radius:10px; background:#15151f; color:#f2f2f5; }
+  textarea { min-height:90px; }
+  .botoes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+  button { padding:14px; font-size:16px; font-weight:600; border:0; border-radius:12px;
+    background:#e8e8f0; color:#0b0b10; cursor:pointer; }
+  button.secundario { background:#23232f; color:#f2f2f5; border:1px solid #333344; }
+  #saida { white-space:pre-wrap; background:#15151f; border:1px solid #333344;
+    border-radius:12px; padding:14px; margin-top:16px; min-height:60px; font-size:16px; }
+  .fonte { color:#9a9ab0; font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🖤 Diamante Black</h1>
+  <div class="sub">Fase 1: conversa, ensino por texto, correção e memória guardada. Nível só-pai por padrão.</div>
+
+  <label for="chave">Chave da Casa</label>
+  <input id="chave" type="password" autocomplete="off" placeholder="cola a chave aqui">
+
+  <label for="mensagem">Mensagem / ensinamento / correção</label>
+  <textarea id="mensagem" placeholder="Escreve do seu jeito, pai."></textarea>
+
+  <label for="titulo">Título (só para ensinar ou corrigir)</label>
+  <input id="titulo" type="text" placeholder="Ex.: Como eu decido">
+
+  <div class="botoes">
+    <button id="btnConversar">Conversar</button>
+    <button id="btnEnsinar" class="secundario">Ensinar</button>
+    <button id="btnCorrigir" class="secundario">Corrigir</button>
+    <button id="btnMemoria" class="secundario">Memória guardada</button>
+  </div>
+
+  <div id="saida">Pronto. Escreve aí em cima e toca num botão.</div>
+  <div class="fonte" id="fonte"></div>
+</main>
+<script>
+  const saida = document.getElementById('saida');
+  const fonte = document.getElementById('fonte');
+
+  function cabecalhos() {
+    return {
+      'Content-Type': 'application/json',
+      'x-chave': document.getElementById('chave').value.trim(),
+    };
+  }
+
+  async function chamar(caminho, corpo) {
+    saida.textContent = 'Pensando...';
+    fonte.textContent = '';
+    try {
+      const opcoes = { method: corpo ? 'POST' : 'GET', headers: cabecalhos() };
+      if (corpo) opcoes.body = JSON.stringify(corpo);
+      const resposta = await fetch(caminho, opcoes);
+      const dados = await resposta.json();
+      if (!dados.ok) {
+        saida.textContent = 'Não deu: ' + (dados.erro || 'erro desconhecido');
+        return;
+      }
+      if (dados.resposta) {
+        saida.textContent = dados.resposta;
+        if (dados.memorias_usadas && dados.memorias_usadas.length) {
+          fonte.textContent = 'Usei da memória: ' +
+            dados.memorias_usadas.map((m) => m.titulo + ' (' + m.fonte + ')').join('; ');
+        } else {
+          fonte.textContent = 'Não achei nada na memória para isso.';
+        }
+      } else if (dados.recado) {
+        saida.textContent = dados.recado;
+      } else if (dados.memorias) {
+        saida.textContent = dados.total === 0
+          ? 'Memória vazia por enquanto.'
+          : dados.memorias.map((m) => '• ' + m.titulo + ' [' + m.nivel + ']\n' + m.texto).join('\n\n');
+      }
+    } catch (erro) {
+      saida.textContent = 'Falhou a chamada: ' + erro.message;
+    }
+  }
+
+  document.getElementById('btnConversar').onclick = () =>
+    chamar('/diamante-black/conversar', { mensagem: document.getElementById('mensagem').value });
+  document.getElementById('btnEnsinar').onclick = () =>
+    chamar('/diamante-black/ensinar', {
+      titulo: document.getElementById('titulo').value,
+      texto: document.getElementById('mensagem').value,
+    });
+  document.getElementById('btnCorrigir').onclick = () =>
+    chamar('/diamante-black/corrigir', {
+      titulo: document.getElementById('titulo').value,
+      textoCerto: document.getElementById('mensagem').value,
+    });
+  document.getElementById('btnMemoria').onclick = () =>
+    chamar('/diamante-black/memoria', null);
+</script>
+</body>
+</html>

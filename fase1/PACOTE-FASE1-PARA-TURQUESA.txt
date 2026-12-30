@@ -1,0 +1,79 @@
+DIAMANTE BLACK - FASE 1: PACOTE DO ONIX PARA A TURQUESA
+Data: 2026-12-29
+Estado: codigo preparado e provado localmente na conta do Onix.
+NADA publicado. Publicar so com o "pode" do pai.
+
+O QUE ESSE CODIGO E, EM PORTUGUES SIMPLES
+E a primeira peca de verdade do Diamante Black: ele aprende por texto,
+guarda na memoria com fonte e data, busca na memoria antes de responder,
+aceita correcao virando regra e admite quando nao sabe.
+Nao e cerebro novo: o cerebro continua sendo o rodizio da Casa.
+O que e do pai aqui e a alma, a memoria, as regras e as portas.
+
+ARQUIVOS NOVOS (so acrescentando, nada existente perde linha)
+1) lib/diamante-black-alma.js - 54 linhas
+   Alma do Diamante Black por cima da personalidade atual, inteira.
+   Monta o prompt: personalidade atual + alma + regras + memorias achadas.
+2) lib/diamante-black-memoria.js - 238 linhas
+   Memoria viva: ensinar, buscar por palavra/etiqueta respeitando nivel
+   (so_pai/familia/publico), corrigir criando versao nova e aposentando
+   a velha, regra de correcao, listar, guardar conversa.
+   Segredo (chave/token/cookie/senha com valor) e recusado.
+3) routes/diamante-black.js - 182 linhas
+   Portas novas, separadas das atuais:
+   POST /diamante-black/conversar  { mensagem }
+   POST /diamante-black/ensinar    { titulo, texto, etiquetas?, nivel? }
+   POST /diamante-black/corrigir   { id?|titulo?, textoCerto?, quando?, faca? }
+   GET  /diamante-black/memoria
+   Ensinar e corrigir: so nivel so_pai. Sem chave: porta fechada.
+4) public/diamante-black-aba.html - 108 linhas
+   Aba simples pro Poco: chave, mensagem, titulo e botoes
+   Conversar / Ensinar / Corrigir / Memoria guardada.
+   Mostra de qual memoria a resposta veio, sem JSON cru.
+5) testes/teste-fase1.js - 128 linhas
+   Prova local sem MongoDB: ensinar 3, perguntar de outro jeito,
+   corrigir 1 e repetir, perguntar o que nao sabe, segurar so_pai
+   do publico, recusar segredo, fechar porta sem chave.
+   Resultado em 2026-12-29: passou em tudo (8 de 8).
+Total: 710 linhas, todas novas.
+
+COLECOES NOVAS NO MONGODB DA CASA
+- diamante_black_memorias
+- diamante_black_regras
+- diamante_black_conversas
+Nenhuma colecao atual e tocada.
+
+O QUE A TURQUESA LIGA NA CASA (pontos de encaixe, sem eu presumir o resto)
+montarRotas(app, {
+  memoria: new MemoriaDiamanteBlack({
+    memorias: db.collection('diamante_black_memorias'),
+    regras: db.collection('diamante_black_regras'),
+    conversas: db.collection('diamante_black_conversas'),
+  }),
+  verificarChave: funcao da Casa que recebe req e devolve
+    { ok: true, nivel: 'so_pai'|'familia'|'publico', quem } ou { ok: false },
+  chamarCerebro: funcao da Casa que chama o rodizio,
+    recebe { prompt, mensagem, memorias, regras, nivel } e devolve o texto,
+  personalidadeAtual: texto inteiro de lib/personalidade.js, sem corte,
+  ligado: true (liga/desliga do modo Diamante Black),
+});
+A aba le a chave do campo e manda no cabecalho x-chave.
+Se a Casa usa outro cabecalho, a Turquesa ajusta so esse ponto.
+
+LIMITES HONESTOS DESTA FASE
+- Ensino so por texto. Audio, link, arquivo e video sao a Fase 2 e 3.
+- Busca por palavra e etiqueta, sem embedding. Se nao bastar no teste
+  real, a gente avalia caminho gratis provado, sem cadastrar no escuro.
+- Sem chamarCerebro ligado, a porta responde so com a memoria achada
+  ou admite que nao sabe. Fallback honesto, nunca inventado.
+- A prova local usa memoria de teste e cerebro de teste. A prova de
+  verdade e no Poco do pai, depois de publicar com o "pode" dele:
+  ensinar 3 e perguntar de outro jeito; corrigir 1 e repetir;
+  perguntar o que nao sabe; fechar e abrir o PWA e conferir que
+  lembrou; Casa, Bot, Acervo e Manga continuando de pe.
+
+REGRAS RESPEITADAS
+- So acrescentando: nenhum arquivo atual perde linha.
+- Nivel so_pai por padrao; memoria particular nao vaza pro publico.
+- Segredo nao entra na memoria nem neste pacote.
+- Nada publicado sem o "pode" do pai. Este pacote e preparacao.
