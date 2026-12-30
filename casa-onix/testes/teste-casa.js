@@ -45,8 +45,11 @@ servidor.listen(0, async () => {
   });
   const buscaLigacao = await post("/buscar", ligacao,
     { pergunta: "codigo gaveta oficial", nivel: "so_pai" });
-  confere("ligacao da Turquesa nao puxa memoria so-pai",
-    buscaLigacao.corpo.achados.length === 0);
+  // Item 4 (decisao do pai 2026-12-30): ligacao pedindo so_pai
+  // agora pega so_pai; antes esta prova era o contrario.
+  confere("ligacao da Turquesa pedindo so_pai pega memoria so-pai",
+    buscaLigacao.corpo.achados.length >= 1 &&
+    buscaLigacao.corpo.achados[0].nivel === "so_pai");
 
   const buscaFinal = await post("/buscar", admin,
     { pergunta: "final conde derrotado Mina livre", nivel: "so_pai" });

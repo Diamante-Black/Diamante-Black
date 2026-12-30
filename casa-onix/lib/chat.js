@@ -274,3 +274,14 @@ async function responderChatAjustado(armario, pergunta, nivel = "so_pai", histor
   };
 }
 module.exports = { responderChat: responderChatAjustado };
+
+// Item 4 / contagem honesta 2026-12-30: livro e PDF/EPUB ou
+// etiqueta "livro", como a Turquesa definiu na Casa. TXT/MD/
+// JSON/CSV/ZIP solto e documento, nao livro, e nao entra na
+// contagem de livros do chat.
+function ehLivro(doc) {
+  const nome = String(doc.fonte || doc.titulo || "");
+  return /\.(pdf|epub)$/i.test(nome) ||
+    (Array.isArray(doc.etiquetas) &&
+      doc.etiquetas.some((e) => limpo(e) === "livro"));
+}

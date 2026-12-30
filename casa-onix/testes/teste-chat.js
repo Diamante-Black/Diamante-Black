@@ -73,15 +73,16 @@ servidor.listen(0, async () => {
 
   const ligacaoBusca = await post("/chat", ligacao,
     { pergunta: "onde acendeu o farol violeta?", nivel: "so_pai" });
-  confere("ligacao nao puxa livro so-pai no chat",
-    ligacaoBusca.corpo.pedacos_usados === 0 &&
-    !ligacaoBusca.corpo.resposta.includes("farol violeta"));
+  // Item 4 (decisao do pai 2026-12-30): ligacao so_pai pega tudo.
+  confere("ligacao pedindo so_pai puxa livro so-pai no chat",
+    ligacaoBusca.corpo.pedacos_usados > 0 &&
+    ligacaoBusca.corpo.resposta.includes("farol violeta"));
 
   const ligacaoConta = await post("/chat", ligacao,
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
-  confere("ligacao so conta livro do nivel dela",
-    ligacaoConta.corpo.total_armario_onix === 1 &&
-    !ligacaoConta.corpo.resposta.includes("crime"));
+  confere("ligacao so_pai conta todos os livros (so_pai+familia)",
+    ligacaoConta.corpo.total_armario_onix === 2 &&
+    ligacaoConta.corpo.resposta.includes("crime"));
 
   const capa = await armario.guardarImagem({
     titulo: "crime-e-castigo pagina 1", origem: "pdf", pagina: 1,
@@ -98,8 +99,9 @@ servidor.listen(0, async () => {
 
   const capaLigacao = await post("/chat", ligacao,
     { pergunta: "mostra a capa do crime e castigo", nivel: "so_pai" });
-  confere("ligacao nao puxa capa so-pai",
-    !capaLigacao.corpo.imagem);
+  confere("ligacao pedindo so_pai puxa capa so-pai",
+    capaLigacao.corpo.imagem &&
+    capaLigacao.corpo.imagem.id === capa.imagem.id);
 
   console.log("\n" + passou + "/" + total + " provas passaram");
   servidor.close();

@@ -139,9 +139,12 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
       d.titulo === "crime.pdf" && d.formato === "pdf"));
   const docsLigacao = await get("/documentos?nivel=so_pai",
     { ...ligacao, "x-diamante-nivel": "so_pai" });
-  confere("ligacao pedindo so_pai segue rebaixada: nao ve so_pai",
-    docsLigacao.corpo.documentos.length === 2 &&
-    !docsLigacao.corpo.documentos.some((d) => d.nivel === "so_pai"));
+  // Item 4 (decisao do pai 2026-12-30): sem rebaixamento.
+  confere("ligacao pedindo so_pai ve todos os niveis",
+    docsLigacao.corpo.documentos.length === 3 &&
+    docsLigacao.corpo.documentos.some((d) =>
+      d.titulo === "crime.pdf" && d.nivel === "so_pai" &&
+      d.formato === "pdf"));
   const docsPublico = await get("/documentos",
     { ...ligacao, "x-diamante-nivel": "publico" });
   confere("publico so ve publico",
@@ -151,8 +154,9 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
   const buscaLigacao = await post("/buscar",
     { ...ligacao, "x-diamante-nivel": "so_pai" },
     { pergunta: "ponte Petersburgo", nivel: "so_pai", limite: 6 });
-  confere("buscar da ligacao com cabecalho so_pai nao puxa so_pai",
-    buscaLigacao.corpo.achados.length === 0);
+  confere("buscar da ligacao com cabecalho so_pai puxa so_pai",
+    buscaLigacao.corpo.achados.length >= 1 &&
+    buscaLigacao.corpo.achados[0].titulo === "crime.pdf");
   const buscaFamilia = await post("/buscar",
     { ...ligacao, "x-diamante-nivel": "familia" },
     { pergunta: "conde Dracula castelo", nivel: "familia", limite: 6 });

@@ -59,3 +59,24 @@ final do livro, segredo barrado, correção virando regra, estado.
   trazer `imagem_id`. Ligação segue rebaixada para família:
   item 4 só depois do "pode" separado do pai.
 - Prova: `node testes/teste-ajuste-turquesa.js`.
+
+## Item 4 liberado pelo pai (2026-12-30)
+- Decisão do pai: "Abre tudo pai família e público ele tem
+  que pegar em tudo!" A ligação da Casa
+  (`LIGACAO_TURQUESA_KEY`) vale no nível que ela mandar —
+  corpo `nivel`, query `?nivel=` ou cabeçalho
+  `x-diamante-nivel` — inclusive `so_pai`, sem rebaixar.
+  Vale para `/buscar`, `/documentos`, `/imagens`,
+  `/imagem/:id` e `/chat`.
+- Sem nível ou nível inválido: família, como antes.
+  Sem chave: 401, como sempre. A abertura é para o
+  Diamante Black/Casa com a chave da ligação, não é porta
+  aberta para a internet.
+- Níveis são hierarquia: `so_pai` pega
+  só-pai+família+público, `familia` pega família+público,
+  `publico` só público. Nenhum nível guardado foi mudado.
+- Contagem de livros do chat: livro é PDF/EPUB ou etiqueta
+  `livro`; TXT/MD/JSON/CSV/ZIP solto é documento.
+- Prova: `node testes/teste-item4.js` — 15 provas locais,
+  mais as antigas inteiras (casa 9/9, arquivo 18/18,
+  chat 10/10, ajuste Turquesa 10/10).

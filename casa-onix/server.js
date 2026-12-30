@@ -32,6 +32,22 @@ function nivelPedido(req, informado, padraoAdmin = "so_pai") {
   return pedido;
 }
 
+// Item 4 LIBERADO pelo pai em 2026-12-30: "Abre tudo pai
+// familia e publico ele tem que pegar em tudo!" A ligacao da
+// Casa passa a valer no nivel que ela mandar (corpo, query ou
+// x-diamante-nivel), inclusive so_pai, sem rebaixar. Sem nivel
+// ou nivel invalido: familia, como antes. Sem chave: 401 como
+// sempre; abertura e para a Casa com a chave, nao pra internet.
+// Niveis sao hierarquia no armario: so_pai pega so_pai+familia
+// +publico, familia pega familia+publico, publico so publico.
+function nivelPedido(req, informado, padraoAdmin = "so_pai") {
+  const pedido = NIVEIS_ACEITOS.includes(informado) ? informado
+    : (NIVEIS_ACEITOS.includes(req.headers["x-diamante-nivel"])
+      ? req.headers["x-diamante-nivel"] : null);
+  if (ehAdmin(req)) return pedido || padraoAdmin;
+  return pedido || "familia";
+}
+
 function responder(res, codigo, objeto) {
   const corpo = JSON.stringify(objeto);
   res.writeHead(codigo, { "content-type": "application/json; charset=utf-8" });
@@ -139,6 +155,14 @@ const servidor = http.createServer(async (req, res) => {
       const corpo = await lerCorpo(req);
       const resultado = await finalizarUpload(armario, corpo.upload_id || "");
       return responder(res, resultado.erro ? (resultado.codigo || 400) : 200, resultado);
+    }
+    // Item 4: /imagens aceita nivel da ligacao (query ou
+    // x-diamante-nivel), inclusive so_pai, sem rebaixar.
+    if (req.method === "GET" && url.pathname === "/imagens") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const nivel = nivelPedido(req, url.searchParams.get("nivel"));
+      return responder(res, 200, { imagens: await armario.listarImagens(nivel) });
     }
     if (req.method === "GET" && url.pathname === "/imagens") {
       if (!ehAdmin(req) && !ehLigacao(req))
