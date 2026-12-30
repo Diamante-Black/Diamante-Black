@@ -731,3 +731,20 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
 - Contexto de canal agora chega de verdade no cerebro
   (server repassa o contexto pro caminho rapido).
 - Grupo continua sem resposta nesta fase.
+
+## Titulo e etiquetas automaticos (2026-12-30)
+- Ordem do pai: na aba Arquivo, titulo e etiquetas
+  preenchem sozinhos ao escolher o arquivo, igual a
+  Casa da Turquesa. Antes ele digitava tudo na mao.
+- Titulo vem do nome do arquivo limpo: sem extensao,
+  hifens/underlines viram espaco, codigo estranho do
+  fim (ex.: _134_ljfw) e numero da frente saem.
+- Etiquetas sugeridas pelo tipo e pelo nome: pdf vira
+  livro,documento; imagem vira imagem; video vira
+  video; txt/md vira texto; zip vira arquivo; mais ate
+  duas palavras do nome.
+- Tudo editavel antes de enviar, nunca trava. O que o
+  pai digitou na mao nunca e sobrescrito; trocar de
+  arquivo atualiza so o que estava automatico.
+- Varios arquivos: titulo do primeiro mais contagem
+  honesta dos outros.
