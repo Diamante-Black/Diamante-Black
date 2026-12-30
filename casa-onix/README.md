@@ -657,3 +657,15 @@ apagada (10 grupos continuam os mesmos):
   tempo online desde a ultima conexao e reconexoes.
 Provas testes/teste-abas.js 38/38 e teste-whatsapp.js
 33/33, todas as suites antigas verdes.
+
+## Nono digito + DDI 55 no WhatsApp (2026-12-30)
+
+Correcao do pai ao parear: a Meta mostra um 9 a mais na
+frente do numero. Reconhecimento do dono e numero do bot
+aceitam o mesmo celular nas duas formas (55+DDD+9XXXXXXXX
+e 55+DDD+XXXXXXXX), digitado com ou sem 55, com ou sem o
+9, com espacos/parenteses/traco. Salva e exibe na forma
+completa 55+DDD+numero; pairing code usa a forma completa.
+Fixo nao ganha 9 e numero diferente de verdade continua
+diferente. Log segue sem numero inteiro.
+Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.

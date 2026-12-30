@@ -8,8 +8,8 @@ process.env.DIAMANTE_BLACK_KEY = "chave-diamante-de-teste-whats";
 process.env.ONIX_WHATSAPP_FALSO = "sim";
 delete process.env.MONGODB_URI;
 const { servidor, whatsapp } = require("../server");
-const { reconhecer, decidirQueda, reconhecerComLid } =
-  require("../lib/whatsapp");
+const { reconhecer, decidirQueda, reconhecerComLid,
+  numeroLimpo, mesmoNumero } = require("../lib/whatsapp");
 whatsapp.esperaMs = 0;
 
 let passou = 0, total = 0;
@@ -86,6 +86,37 @@ servidor.listen(0, async () => {
     reconhecer(DONO + "@s.whatsapp.net", DONO).nivel === "so_pai");
   confere("comum nao vira dono nem chamando de pai",
     reconhecer(COMUM + "@s.whatsapp.net", DONO).ehDono === false);
+
+  // Nono digito (correcao do pai): a Meta mostra um 9 a
+  // mais; mesmo celular nas duas formas e o mesmo numero.
+  const COM9 = "5571987654321", SEM9 = "557187654321";
+  confere("dono salvo sem 9 reconhece mensagem com 9",
+    reconhecer(COM9 + "@s.whatsapp.net", SEM9).ehDono === true);
+  confere("dono salvo com 9 reconhece mensagem sem 9",
+    reconhecer(SEM9 + "@s.whatsapp.net", COM9).ehDono === true);
+  confere("sem DDI tambem casa nas duas formas",
+    reconhecer(COM9 + "@s.whatsapp.net", "7187654321").ehDono === true &&
+    mesmoNumero("71987654321", SEM9) === true);
+  confere("numero diferente de verdade nao reconhece",
+    reconhecer("5571987654322@s.whatsapp.net", SEM9).ehDono === false &&
+    reconhecer("557187654322@s.whatsapp.net", COM9).ehDono === false &&
+    reconhecer("5572987654321@s.whatsapp.net", COM9).ehDono === false);
+  confere("fixo nao ganha 9 nem vira celular de outro",
+    mesmoNumero("557132654321", "5571932654321") === false &&
+    numeroLimpo("557132654321") === "557132654321");
+  confere("forma limpa: celular salva/exibe com 55+DDD+9",
+    numeroLimpo(SEM9) === COM9 && numeroLimpo(COM9) === COM9 &&
+    numeroLimpo("71 8765-4321") === COM9);
+  // Com ou sem 55, com ou sem 9, com espaco/parenteses/
+  // traco: tudo o mesmo numero (nota do pai).
+  const formasDigitadas = ["5571987654321", "557187654321",
+    "71987654321", "7187654321", "+55 71 98765-4321",
+    "+55 (71) 8765-4321", "(71) 98765-4321", "71 8765-4321"];
+  confere("todas as combinacoes 55/9/formatacao = mesmo dono",
+    formasDigitadas.every((f) =>
+      numeroLimpo(f) === COM9 &&
+      reconhecer(COM9 + "@s.whatsapp.net", f).ehDono === true &&
+      reconhecer(SEM9 + "@s.whatsapp.net", f).ehDono === true));
 
   // So privado do dono responde; comum e grupo so contam.
   const enviadas = [];
@@ -184,6 +215,19 @@ servidor.listen(0, async () => {
     { headers: chave }).then((r) => r.json());
   confere("botao limpar zera o terminal",
     (limpo.logs || []).length === 0);
+
+  const salvoSem9 = await post("/whatsapp/numeros",
+    { numero_bot: "(71) 8765-4322",
+      numero_dono: "+55 (71) 8765-4321" },
+    chave).then((r) => r.json());
+  const statusLimpo = await fetch(base + "/whatsapp/status",
+    { headers: chave }).then((r) => r.json());
+  confere("salvar sem 9 guarda e exibe a forma limpa com 9",
+    salvoSem9.numero_bot === "5571987654322" &&
+    salvoSem9.numero_dono === "5571987654321" &&
+    statusLimpo.numero_dono === "5571987654321" &&
+    !(statusLimpo.logs || []).join("\n")
+      .includes("5571987654321"));
 
   await whatsapp.gravarSessao("creds", "sessao-de-teste");
   const despareado = await post("/whatsapp/desparear", {}, chave)

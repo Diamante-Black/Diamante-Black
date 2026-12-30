@@ -21,12 +21,52 @@ function numeroValido(valor) {
   const d = soDigitos(valor);
   return d.length >= 10 && d.length <= 15;
 }
+// Nono digito brasileiro (correcao do pai, 2026-12-30):
+// a Meta mostra um 9 a mais na frente do numero. O mesmo
+// celular aparece como 55+DDD+9XXXXXXXX ou na forma
+// antiga 55+DDD+XXXXXXXX; as duas sao o mesmo numero.
+// So vale pra celular (assinante antigo comecando 6-9);
+// fixo (2-5) nao ganha 9, e numero diferente de verdade
+// continua diferente: compara as formas do mesmo numero.
+function partesBR(valor) {
+  const d = soDigitos(String(valor || "").split("@")[0]);
+  if (d.startsWith("55") && (d.length === 12 || d.length === 13))
+    return { ddd: d.slice(2, 4), resto: d.slice(4) };
+  if (d.length === 10 || d.length === 11)
+    return { ddd: d.slice(0, 2), resto: d.slice(2) };
+  return null;
+}
+function formasNumero(valor) {
+  const d = soDigitos(String(valor || "").split("@")[0]);
+  const p = partesBR(d);
+  if (!p) return d ? [d] : [];
+  const { ddd, resto } = p;
+  if (resto.length === 9 && resto.startsWith("9") &&
+      "6789".includes(resto[1]))
+    return ["55" + ddd + resto, "55" + ddd + resto.slice(1)];
+  if (resto.length === 9 && resto.startsWith("9"))
+    return ["55" + ddd + resto];
+  if (resto.length === 8 && "6789".includes(resto[0]))
+    return ["55" + ddd + resto, "55" + ddd + "9" + resto];
+  return ["55" + ddd + resto];
+}
+// Forma limpa pra salvar/exibir: 55+DDD+9XXXXXXXX no
+// celular, sem mexer em fixo nem numero de fora do BR.
+function numeroLimpo(valor) {
+  const formas = formasNumero(valor);
+  if (!formas.length) return "";
+  return formas.length > 1
+    ? formas.find((f) => f.length === 13) : formas[0];
+}
+function mesmoNumero(a, b) {
+  const formasB = formasNumero(b);
+  return formasNumero(a).some((f) => formasB.includes(f));
+}
 // Remetente do WhatsApp vem como 55DDDNUMERO@s.whatsapp.net
-// (ou @lid em alguns casos); compara so os digitos.
+// (ou @lid em alguns casos); compara aceitando as duas
+// formas do nono digito do mesmo numero.
 function reconhecer(remetente, numeroDono) {
-  const quem = soDigitos(String(remetente || "").split("@")[0]);
-  const dono = soDigitos(numeroDono);
-  if (dono && quem && quem === dono)
+  if (numeroDono && remetente && mesmoNumero(remetente, numeroDono))
     return { ehDono: true, nivel: "so_pai", quem: "pai" };
   return { ehDono: false, nivel: "familia", quem: "comum" };
 }
@@ -129,8 +169,8 @@ class WhatsAppDiamante {
     if (!numeroValido(numero_dono))
       return { erro: "número do dono inválido: põe DDD + número" };
     const config = {
-      numero_bot: soDigitos(numero_bot),
-      numero_dono: soDigitos(numero_dono),
+      numero_bot: numeroLimpo(numero_bot),
+      numero_dono: numeroLimpo(numero_dono),
       atualizado_em: new Date().toISOString(),
     };
     const col = this.colConfig();
@@ -149,8 +189,8 @@ class WhatsAppDiamante {
     }
     return {
       estado: this.estado,
-      numero_bot: config.numero_bot || "",
-      numero_dono: config.numero_dono || "",
+      numero_bot: numeroLimpo(config.numero_bot),
+      numero_dono: numeroLimpo(config.numero_dono),
       qr_imagem: qrImagem,
       contagem: { ...this.contagem },
       aviso: this.aviso || "",
@@ -266,7 +306,7 @@ class WhatsAppDiamante {
   }
   async aprenderLid(lidJid, numeroJid) {
     const lid = soDigitos(String(lidJid || "").split("@")[0]);
-    const numero = soDigitos(String(numeroJid || "").split("@")[0]);
+    const numero = numeroLimpo(numeroJid);
     if (!lid || !numeroValido(numero)) return;
     this.lidMapa[lid] = numero;
     const col = this.colConfig();
@@ -400,7 +440,8 @@ class WhatsAppDiamante {
     if (!this.sock || !this.sock.requestPairingCode)
       return { erro: "pairing code demorou; tenta de novo" };
     const codigo = await this.sock
-      .requestPairingCode(config.numero_bot).catch(() => null);
+      .requestPairingCode(numeroLimpo(config.numero_bot))
+      .catch(() => null);
     if (!codigo) {
       this.registrar("erro simples: pairing code nao veio");
       return { erro: "pairing code não veio; tenta o QR code" };
@@ -499,4 +540,5 @@ class WhatsAppDiamante {
 }
 
 module.exports = { WhatsAppDiamante, reconhecer, soDigitos,
-  numeroValido, decidirQueda, reconhecerComLid };
+  numeroValido, decidirQueda, reconhecerComLid,
+  numeroLimpo, mesmoNumero, formasNumero };
