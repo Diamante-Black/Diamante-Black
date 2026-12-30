@@ -510,6 +510,26 @@ class WhatsAppDiamante {
       (m.videoMessage && m.videoMessage.caption) ||
       (m.documentMessage && m.documentMessage.caption) || "";
   }
+  // Mensagem citada (mapa da Esmeralda): o texto citado
+  // entra como contexto da pergunta, igual foto/texto
+  // marcado no Diamante Bot.
+  textoCitado(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    for (const parte of [m.extendedTextMessage, m.imageMessage,
+        m.videoMessage, m.documentMessage]) {
+      const citado = parte && parte.contextInfo &&
+        parte.contextInfo.quotedMessage;
+      if (!citado) continue;
+      const q = this.desembrulhar(citado);
+      const texto = q.conversation ||
+        (q.extendedTextMessage && q.extendedTextMessage.text) ||
+        (q.imageMessage && q.imageMessage.caption) ||
+        (q.videoMessage && q.videoMessage.caption) ||
+        (q.documentMessage && q.documentMessage.caption) || "";
+      if (texto) return String(texto).trim().slice(0, 500);
+    }
+    return "";
+  }
   // Primeira fase: so privado do dono responde, pelo chat
   // que ja existe. Grupo/comum: conta e nao guarda nada.
   // Um trabalho por vez: mensagens entram numa fila serial,
@@ -543,6 +563,80 @@ class WhatsAppDiamante {
       await new Promise((r) => setTimeout(r, falta));
     await this.sock.sendMessage(para, { text: texto });
     this.ultimaRespostaEm = Date.now();
+  }
+  async esperarAntesEnviar() {
+    await this.esperarRitmoHumano();
+    const falta = this.esperaSequenciaRestante();
+    if (falta > 0 && this.esperaMs === null)
+      await new Promise((r) => setTimeout(r, falta));
+  }
+  // Midia de verdade no WhatsApp (prova do pai 2026-12-30:
+  // ele pediu "manda sua imagem ai" e veio so texto "ta ai
+  // embaixo", sem imagem). Cara dele, foto e video do
+  // armario vao anexados com legenda curta; nunca dizer
+  // "ta ai embaixo" sem anexar. Nao achou: honesto.
+  async dadosDaMidia(resultado) {
+    if (resultado && resultado.imagem) {
+      const img = resultado.imagem;
+      if (img.url === "/cara-diamante-black.png") {
+        const { ICONES_PWA } = require("./icones-pwa");
+        const b64 = ICONES_PWA["/icone-512.png"];
+        if (b64) return { tipo: "imagem",
+          dados: Buffer.from(b64, "base64") };
+        return null;
+      }
+      if (img.id && this.armario.obterImagem) {
+        const achada = await this.armario
+          .obterImagem(img.id, "so_pai").catch(() => null);
+        if (achada && achada.dados && achada.dados.length)
+          return { tipo: "imagem", dados: achada.dados };
+      }
+      return null;
+    }
+    if (resultado && resultado.video && resultado.video.id &&
+        this.armario.obterVideo) {
+      const achado = await this.armario
+        .obterVideo(resultado.video.id, "so_pai")
+        .catch(() => null);
+      if (achado && achado.dados && achado.dados.length &&
+          achado.dados.length <= 10 * 1024 * 1024)
+        return { tipo: "video", dados: achado.dados };
+      return null;
+    }
+    return undefined; // sem midia prometida: so texto
+  }
+  legendaCurta(resposta) {
+    return String(resposta || "")
+      .replace(/\s*T[aá] a[ií][^.]*embaixo\.?/gi, "")
+      .replace(/, aperta o play\.?/gi, ".")
+      .trim().slice(0, 300) || "Tá aí, pai. 💎";
+  }
+  async enviarResposta(para, resultado, resposta) {
+    const midia = await this.dadosDaMidia(resultado);
+    if (midia === undefined) {
+      await this.enviarTexto(para, resposta);
+      return "texto";
+    }
+    if (!midia) {
+      await this.enviarTexto(para,
+        "Pai, não achei essa mídia no armário pra mandar " +
+        "aqui, sem fingir. Manda ela pelo enviar arquivo " +
+        "com título que eu guardo e devolvo. 💎");
+      this.registrar("midia pedida nao achada, avisei honesto");
+      return "nao-achada";
+    }
+    await this.esperarAntesEnviar();
+    const legenda = this.legendaCurta(resposta);
+    if (midia.tipo === "imagem")
+      await this.sock.sendMessage(para,
+        { image: midia.dados, caption: legenda });
+    else
+      await this.sock.sendMessage(para,
+        { video: midia.dados, caption: legenda,
+          mimetype: "video/mp4" });
+    this.ultimaRespostaEm = Date.now();
+    this.registrar("midia enviada pro dono (" + midia.tipo + ")");
+    return midia.tipo;
   }
   async receberUm(evento) {
     const config = await this.lerConfig();
@@ -609,7 +703,13 @@ class WhatsAppDiamante {
       this.registrar("mensagem do dono recebida (privado, " +
         tipo + (tipoEvento === "append" ? ", sincronizada" : "") +
         ")");
-      const texto = this.textoDaMensagem(msg).trim();
+      const citado = this.textoCitado(msg);
+      const textoBruto = this.textoDaMensagem(msg).trim();
+      const texto = citado
+        ? "[citando: \"" + citado + "\"] " + textoBruto
+        : textoBruto;
+      if (citado)
+        this.registrar("mensagem citada entrou como contexto");
       if (!this.sock) {
         this.registrar("erro simples: dono chamou mas estou " +
           "desconectado, sem resposta");
@@ -632,9 +732,10 @@ class WhatsAppDiamante {
         continue;
       }
       let resposta = "";
+      let resultado = null;
       const tInicio = Date.now();
       try {
-        const resultado = await this.responder(texto, "so_pai");
+        resultado = await this.responder(texto, "so_pai");
         resposta = (resultado && resultado.resposta) || "";
         const tempos = (resultado && resultado.tempos) || {};
         this.registrar("tempos: busca " +
@@ -650,7 +751,7 @@ class WhatsAppDiamante {
         resposta = "Pai, travei aqui e não consegui pensar " +
           "agora. Manda de novo daqui a pouco. 💎";
       try {
-        await this.enviarTexto(remetente, resposta);
+        await this.enviarResposta(remetente, resultado, resposta);
         this.registrar("resposta enviada pro dono em " +
           Math.round((Date.now() - tInicio) / 100) / 10 +
           "s no total");

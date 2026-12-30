@@ -683,3 +683,11 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
 - Log de toda chegada (privado/grupo, dono/comum, tipo),
   repetida ignorada, status ignorado sem ACK e resposta
   honesta curta pra midia sem texto no privado do dono.
+
+## Midia no WhatsApp (2026-12-30)
+- Cara dele, foto e video do armario vao anexados de
+  verdade no WhatsApp, com legenda curta; nunca "ta ai
+  embaixo" sem anexar. Nao achou: avisa honesto.
+- Mensagem citada entra como contexto da pergunta.
+- Log registra midia enviada (tipo), sem conteudo/numero.
+- Grupo continua desligado nesta fase.
