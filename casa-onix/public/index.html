@@ -108,6 +108,17 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button class="discreto" onclick="limparHistorico()">Limpar histórico</button>
 </section>
 <section class="grupo">
+<h2>📲 WhatsApp — Diamante Black</h2>
+<p>Usa o número do outro celular. Risco de bloqueio do WhatsApp existe.</p>
+<input id="whats-numero-bot" inputmode="tel" placeholder="Número do bot (outro celular)">
+<input id="whats-numero-dono" inputmode="tel" placeholder="Número do dono (o pai)">
+<button onclick="salvarNumerosWhats()">Salvar números</button>
+<button onclick="gerarQrWhats()">Gerar QR code</button>
+<p id="whats-status">⚪ desconectado</p>
+<img id="whats-qr" alt="QR code pra parear" style="width:260px;max-width:100%;border-radius:12px;display:none">
+<button class="discreto" onclick="desparearWhats()">Desparear</button>
+</section>
+<section class="grupo">
 <h2>📋 Resultado</h2>
 <pre id="saida">Pronto.</pre>
 </section>
@@ -509,6 +520,7 @@ async function enviarChat(){
 function mostrarPainel(){
   document.getElementById('entrada').style.display='none';
   document.getElementById('painel').style.display='block';
+  if(typeof verWhats==='function')verWhats();
 }
 function mostrarEntrada(recado){
   document.getElementById('painel').style.display='none';
@@ -702,6 +714,63 @@ async function enviarChat(){
     campo.value=pergunta;
     resposta.textContent='Falha honesta: '+mensagemSimplesChat(erro);
   }
+}
+</script>
+<script>
+// WhatsApp 2026-12-30 (ordem do pai): painel de pareamento
+// atras da chave. QR so aparece pra quem entrou; status
+// atualiza sozinho enquanto espera escanear.
+let whatsRelogio=null;
+function mostrarWhats(d){
+  const status=document.getElementById('whats-status');
+  const img=document.getElementById('whats-qr');
+  if(d.numero_bot)document.getElementById('whats-numero-bot').value=d.numero_bot;
+  if(d.numero_dono)document.getElementById('whats-numero-dono').value=d.numero_dono;
+  const textos={desconectado:'⚪ desconectado',
+    esperando:'🟡 esperando escanear o QR no outro celular',
+    conectado:'🟢 conectado'};
+  status.textContent=textos[d.estado]||d.estado;
+  if(d.qr_imagem){img.src=d.qr_imagem;img.style.display='block';}
+  else{img.removeAttribute('src');img.style.display='none';}
+  if(d.estado==='esperando'&&!whatsRelogio)
+    whatsRelogio=setInterval(verWhats,4000);
+  if(d.estado!=='esperando'&&whatsRelogio){
+    clearInterval(whatsRelogio);whatsRelogio=null;
+  }
+}
+async function chamarWhats(rota,corpo){
+  const chave=document.getElementById('chave').value;
+  const r=await fetch(rota,corpo?{method:'POST',headers:{
+    'content-type':'application/json','x-onix-key':chave},
+    body:JSON.stringify(corpo)}:{headers:{'x-onix-key':chave}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.erro||'falha honesta no WhatsApp');
+  return d;
+}
+async function verWhats(){
+  try{mostrarWhats(await chamarWhats('/whatsapp/status'));}
+  catch(erro){/* status volta na proxima chamada */}
+}
+async function salvarNumerosWhats(){
+  const status=document.getElementById('whats-status');
+  try{
+    await chamarWhats('/whatsapp/numeros',{
+      numero_bot:document.getElementById('whats-numero-bot').value,
+      numero_dono:document.getElementById('whats-numero-dono').value});
+    status.textContent='✅ números salvos';
+    verWhats();
+  }catch(erro){status.textContent='Falha honesta: '+erro.message;}
+}
+async function gerarQrWhats(){
+  const status=document.getElementById('whats-status');
+  status.textContent='Gerando o QR code...';
+  try{mostrarWhats(await chamarWhats('/whatsapp/qr',{}));}
+  catch(erro){status.textContent='Falha honesta: '+erro.message;}
+}
+async function desparearWhats(){
+  const status=document.getElementById('whats-status');
+  try{await chamarWhats('/whatsapp/desparear',{});verWhats();}
+  catch(erro){status.textContent='Falha honesta: '+erro.message;}
 }
 </script>
 </body>

@@ -7,8 +7,16 @@ const { Armario } = require("./lib/armario");
 const { iniciarUpload, receberFatia, finalizarUpload } = require("./lib/arquivo");
 const { responderChat } = require("./lib/chat");
 const { ICONES_PWA } = require("./lib/icones-pwa");
-
+// WhatsApp 2026-12-30 (ordem do pai): painel de pareamento
+// igual o Diamante Bot, motor em arquivo proprio. Teste
+// local usa motor falso por variavel, nunca pareia de
+// verdade; producao nao precisa de variavel nova.
+const { WhatsAppDiamante } = require("./lib/whatsapp");
 const armario = new Armario();
+const whatsapp = new WhatsAppDiamante(
+  armario,
+  (texto, nivel) => responderChat(armario, texto, nivel),
+  { motorFalso: process.env.ONIX_WHATSAPP_FALSO === "sim" });
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
 
 // Entrada com chave 2026-12-30 (pedido do pai, igual a
@@ -396,6 +404,27 @@ const servidor = http.createServer(async (req, res) => {
       const nivel = nivelPedido(req, corpo.nivel);
       return responder(res, 200, await armario.limparHistoricoChat(nivel));
     }
+    // WhatsApp 2026-12-30: portas so admin, QR nunca
+    // publico. Salvar numeros, ver status/QR, gerar QR e
+    // desparear. Sessao e numeros moram no Mongo.
+    if (url.pathname.startsWith("/whatsapp/")) {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      if (req.method === "GET" && url.pathname === "/whatsapp/status")
+        return responder(res, 200, await whatsapp.status());
+      if (req.method === "POST" && url.pathname === "/whatsapp/numeros") {
+        const corpo = await lerCorpo(req);
+        const resultado = await whatsapp.salvarConfig(corpo);
+        return responder(res, resultado.erro ? 400 : 200, resultado);
+      }
+      if (req.method === "POST" && url.pathname === "/whatsapp/qr") {
+        const resultado = await whatsapp.gerarQr();
+        return responder(res, resultado.erro ? 400 : 200, resultado);
+      }
+      if (req.method === "POST" &&
+          url.pathname === "/whatsapp/desparear")
+        return responder(res, 200, await whatsapp.desparear());
+      return responder(res, 404, { erro: "porta nao existe" });
+    }
     return responder(res, 404, { erro: "porta nao existe" });
   } catch (erro) {
     console.error("erro", url.pathname, erro.message);
@@ -406,14 +435,17 @@ const servidor = http.createServer(async (req, res) => {
 if (require.main === module) {
   const porta = process.env.PORT || 3000;
   armario.ligar()
-    .then((modo) => servidor.listen(porta, () =>
-      console.log("casa do Onix de pe, banco:", modo)))
+    .then((modo) => servidor.listen(porta, () => {
+      console.log("casa do Onix de pe, banco:", modo);
+      // WhatsApp ja pareado volta sozinho da sessao do Mongo.
+      whatsapp.retomar().catch(() => {});
+    }))
     .catch((erro) => {
       console.error("banco nao ligou:", erro.message);
       process.exit(1);
     });
 }
-module.exports = { servidor, armario };
+module.exports = { servidor, armario, whatsapp };
 
 // Visao de foto 2026-12-30: leitura do corpo do /chat com
 // teto maior (foto comprimida na tela entra folgada), sem

@@ -564,3 +564,38 @@ teste-marcador-atualiza exigia exatamente 4 chamadas
 silenciosas do marcador; a nova versao do enviarChat
 tambem atualiza (5), entao a prova agora exige pelo
 menos as 4 acoes de sempre.
+
+## WhatsApp - Diamante Black (2026-12-30, ordem do pai)
+
+Painel de pareamento igual o Diamante Bot da Esmeralda,
+com o nome do Diamante Black, a marca do pai: e ele quem
+responde na conversa. Grupo novo na tela atras da entrada
+com chave: numero do bot (outro celular do pai), numero
+do dono, botao Gerar QR code, QR na tela pra escanear,
+status simples e Desparear discreto. Portas /whatsapp/*
+so admin (401 sem chave); QR nunca publico.
+- Motor aberto e gratis em arquivo proprio
+  lib/whatsapp.js: @whiskeysockets/baileys 7.3.1 +
+  qrcode 1.5.4. Sem cadastro, sem cartao, sem variavel
+  nova obrigatoria. Nome de exibicao do pareamento:
+  Diamante Black.
+- Sessao guardada no MongoDB do Onix (colecao
+  whatsapp_sessao) e numeros na whatsapp_config, nunca
+  em codigo, log ou chat. Sobrevive a reinicio do Render
+  e retoma sozinho se ja pareado.
+- Reconhecimento pelo numero: bateu com o dono = pai/
+  mestre (so_pai), nao bateu = usuario comum. Primeira
+  fase: so responde no privado do dono, pelo chat que ja
+  existe; grupo e comum so contam, sem guardar conversa
+  alheia. Fase seguinte so com o "pode" do pai.
+- Jeito do Diamante Bot do pai (4 meses no WhatsApp sem
+  bloquear, feito certo): numero separado do bot, so
+  responde quem chama (nada de spam nem mensagem em
+  massa), ritmo humano com espera de 1,5 a 4s antes de
+  responder, um trabalho por vez em fila serial, sem
+  flood. Aviso curto no painel: risco de bloqueio existe.
+Prova local testes/teste-whatsapp.js 16/16 com motor
+falso (nunca pareia numero real) e todas as suites
+antigas verdes. Assercoes ajustadas, ditas exatamente:
+teste-entrada-chave e teste-tela-grupos contavam 9
+grupos na tela; com o grupo WhatsApp sao 10.
