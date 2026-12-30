@@ -57,7 +57,7 @@ function criarHandlers({ memoria, verificarChave, chamarCerebro, personalidadeAt
     }
     try {
       // Busca antes de responder: regras primeiro, depois memorias.
-      const regras = await memoria.buscarRegras(mensagem);
+      const regras = await memoria.buscarRegras(mensagem, { nivel: acesso.nivel });
       const memorias = await memoria.buscar(mensagem, { nivel: acesso.nivel });
       const prompt = montarPrompt({ personalidadeAtual, memorias, regras });
       let resposta;
@@ -133,6 +133,7 @@ function criarHandlers({ memoria, verificarChave, chamarCerebro, personalidadeAt
         quando: corpo.quando,
         faca: corpo.faca,
         exemploErrado: corpo.exemploErrado,
+        nivel: corpo.nivel || 'so_pai',
         quemCorrigiu: acesso.quem,
       });
       return responder(res, 200, {
@@ -150,7 +151,7 @@ function criarHandlers({ memoria, verificarChave, chamarCerebro, personalidadeAt
     const acesso = await autorizar(req, res);
     if (!acesso) return;
     try {
-      const lista = await memoria.listar({ nivel: acesso.nivel });
+      const lista = await memoria.listar({ nivel: acesso.nivel, resumida: true });
       return responder(res, 200, {
         ok: true,
         total: lista.length,

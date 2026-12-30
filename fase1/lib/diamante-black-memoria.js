@@ -24,6 +24,20 @@ const NIVEIS_VISIVEIS = {
   publico: ['publico'],
 };
 
+// Tetos para o Render gratis de 512 MB (ajuste da Turquesa, 2026-12-29):
+// nada grande entra nem carrega inteiro na memoria do processo.
+const TETOS = {
+  textoEnsinamento: 4000,   // caracteres por ensinamento
+  titulo: 120,              // caracteres do titulo
+  etiquetas: 12,            // quantidade maxima de etiquetas
+  etiqueta: 40,             // caracteres por etiqueta
+  candidatosBusca: 200,     // maximo de candidatos lidos por busca
+  lista: 50,                // maximo de itens por lista
+  resumoLista: 280,         // caracteres do texto na lista resumida
+  conversa: 2000,           // caracteres guardados de pergunta/resposta
+  prazoConversaDias: 90,    // conversa guardada expira depois disso
+};
+
 const PALAVRAS_VAZIAS = new Set([
   'a', 'o', 'e', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
   'um', 'uma', 'que', 'qual', 'quais', 'como', 'quando', 'onde', 'por', 'para',
@@ -71,9 +85,24 @@ function colecaoLocal() {
     itens,
     async insertOne(doc) { itens.push(doc); return { insertedId: doc._id }; },
     find(filtro = {}) {
-      const achados = itens.filter((doc) =>
+      let achados = itens.filter((doc) =>
         Object.entries(filtro).every(([campo, valor]) => doc[campo] === valor));
-      return { toArray: async () => achados.slice() };
+      const cursor = {
+        sort(ordem = {}) {
+          const campos = Object.entries(ordem);
+          achados = achados.slice().sort((a, b) => {
+            for (const [campo, direcao] of campos) {
+              if (a[campo] < b[campo]) return -1 * direcao;
+              if (a[campo] > b[campo]) return 1 * direcao;
+            }
+            return 0;
+          });
+          return cursor;
+        },
+        limit(n) { achados = achados.slice(0, n); return cursor; },
+        toArray: async () => achados.slice(),
+      };
+      return cursor;
     },
     async updateOne(filtro, atualizacao) {
       const doc = itens.find((d) =>
@@ -82,6 +111,20 @@ function colecaoLocal() {
       return { matchedCount: doc ? 1 : 0 };
     },
   };
+}
+
+// Le no maximo "limite" candidatos, mais importantes e recentes primeiro,
+// sem carregar a colecao inteira na memoria do processo.
+async function lerCandidatos(colecao, filtro, limite) {
+  let cursor = colecao.find(filtro);
+  if (cursor && typeof cursor.sort === 'function') {
+    cursor = cursor.sort({ importancia: -1, data: -1 });
+  }
+  if (cursor && typeof cursor.limit === 'function') {
+    cursor = cursor.limit(limite);
+  }
+  const lista = await lerTodos(cursor);
+  return lista.slice(0, limite);
 }
 
 async function lerTodos(cursorOuLista) {
@@ -105,12 +148,20 @@ class MemoriaDiamanteBlack {
   // Ensinar texto (Fase 1). Nasce so_pai se o nivel nao for dito.
   async ensinar({ titulo, texto, tipo = 'ensinamento', fonte = 'oficial, texto', quemEnsinou = 'pai', nivel = 'so_pai', etiquetas = [], importancia = 1 } = {}) {
     if (!texto || !String(texto).trim()) throw new Error('Ensinamento vazio nao entra na memoria.');
-    if (contemSegredo(texto) || contemSegredo(titulo)) {
+    if (String(texto).length > TETOS.textoEnsinamento) {
+      throw new Error('Ensinamento maior que o teto de ' + TETOS.textoEnsinamento + ' caracteres. Divide em partes e ensina uma por vez.');
+    }
+    const etiquetasLimpas = (Array.isArray(etiquetas) ? etiquetas : [])
+      .slice(0, TETOS.etiquetas)
+      .map((e) => normalizar(e).slice(0, TETOS.etiqueta))
+      .filter(Boolean);
+    if (contemSegredo(texto) || contemSegredo(titulo) || contemSegredo(fonte) ||
+        etiquetasLimpas.some((e) => contemSegredo(e))) {
       throw new Error('Isso parece segredo (chave, token, cookie ou senha). Segredo nao entra na memoria.');
     }
     const memoria = {
       _id: novoId(),
-      titulo: String(titulo || texto).trim().slice(0, 120),
+      titulo: String(titulo || texto).trim().slice(0, TETOS.titulo),
       texto: String(texto).trim(),
       tipo,
       fonte,
@@ -118,7 +169,7 @@ class MemoriaDiamanteBlack {
       quem_ensinou: quemEnsinou,
       nivel: validarNivel(nivel),
       importancia: Number(importancia) || 1,
-      etiquetas: Array.isArray(etiquetas) ? etiquetas.map((e) => normalizar(e)) : [],
+      etiquetas: etiquetasLimpas,
       estado: 'ativa',
       versao: 1,
       historico: [],
@@ -132,7 +183,7 @@ class MemoriaDiamanteBlack {
   async buscar(pergunta, { nivel = 'so_pai', limite = 5 } = {}) {
     const palavras = palavrasDe(pergunta);
     const visiveis = NIVEIS_VISIVEIS[validarNivel(nivel)] || NIVEIS_VISIVEIS.publico;
-    const todas = await lerTodos(this.memorias.find({ estado: 'ativa' }));
+    const todas = await lerCandidatos(this.memorias, { estado: 'ativa' }, TETOS.candidatosBusca);
     const pontuadas = [];
     for (const memoria of todas) {
       if (!visiveis.includes(memoria.nivel)) continue;
@@ -151,11 +202,15 @@ class MemoriaDiamanteBlack {
     return pontuadas.slice(0, limite).map((p) => ({ ...p.memoria, nota_busca: Math.round(p.nota * 10) / 10 }));
   }
 
-  async buscarRegras(pergunta, { limite = 5 } = {}) {
+  async buscarRegras(pergunta, { nivel = 'so_pai', limite = 5 } = {}) {
     const palavras = palavrasDe(pergunta);
-    const todas = await lerTodos(this.regras.find({ estado: 'ativa' }));
+    const visiveis = NIVEIS_VISIVEIS[validarNivel(nivel)] || NIVEIS_VISIVEIS.publico;
+    const todas = await lerCandidatos(this.regras, { estado: 'ativa' }, TETOS.candidatosBusca);
     const pontuadas = [];
     for (const regra of todas) {
+      // Regra antiga sem nivel e tratada como so_pai: correcao
+      // particular do pai nunca vaza para familia/publico.
+      if (!visiveis.includes(validarNivel(regra.nivel))) continue;
       const alvo = normalizar(`${regra.quando} ${regra.faca} ${regra.exemplo_errado || ''}`);
       let nota = 0;
       for (const palavra of palavras) if (alvo.includes(palavra)) nota += 1;
@@ -167,7 +222,13 @@ class MemoriaDiamanteBlack {
 
   // Corrigir nao apaga: cria versao nova, aposenta a velha e guarda o
   // caminho para desfazer. Se vier "quando/faca", vira regra tambem.
-  async corrigir({ id, titulo, textoCerto, quando, faca, exemploErrado, quemCorrigiu = 'pai' } = {}) {
+  async corrigir({ id, titulo, textoCerto, quando, faca, exemploErrado, nivel = 'so_pai', quemCorrigiu = 'pai' } = {}) {
+    if ([titulo, textoCerto, quando, faca, exemploErrado].some((campo) => contemSegredo(campo))) {
+      throw new Error('Isso parece segredo (chave, token, cookie ou senha). Segredo nao entra na correcao nem na regra.');
+    }
+    if (textoCerto && String(textoCerto).length > TETOS.textoEnsinamento) {
+      throw new Error('Correcao maior que o teto de ' + TETOS.textoEnsinamento + ' caracteres. Divide em partes.');
+    }
     const ativas = await lerTodos(this.memorias.find({ estado: 'ativa' }));
     const velha = ativas.find((m) => (id && m._id === id) ||
       (titulo && normalizar(m.titulo) === normalizar(titulo)));
@@ -194,6 +255,7 @@ class MemoriaDiamanteBlack {
         exemplo_certo: textoCerto ? String(textoCerto).trim() : null,
         data: hoje(),
         quem_corrigiu: quemCorrigiu,
+        nivel: validarNivel(nivel),
         estado: 'ativa',
       };
       await this.regras.insertOne(regra);
@@ -202,24 +264,34 @@ class MemoriaDiamanteBlack {
     return { memoria: nova, regra, aposentada: velha && nova ? velha._id : null };
   }
 
-  async listar({ nivel = 'so_pai', limite = 50 } = {}) {
+  async listar({ nivel = 'so_pai', limite = TETOS.lista, resumida = false } = {}) {
     const visiveis = NIVEIS_VISIVEIS[validarNivel(nivel)] || NIVEIS_VISIVEIS.publico;
-    const todas = await lerTodos(this.memorias.find({ estado: 'ativa' }));
+    const tetoLista = Math.min(Number(limite) || TETOS.lista, TETOS.lista);
+    const todas = await lerCandidatos(this.memorias, { estado: 'ativa' }, TETOS.candidatosBusca);
     return todas
       .filter((m) => visiveis.includes(m.nivel))
       .sort((a, b) => String(b.data).localeCompare(String(a.data)))
-      .slice(0, limite);
+      .slice(0, tetoLista)
+      .map((m) => (resumida && m.texto.length > TETOS.resumoLista
+        ? { ...m, texto: m.texto.slice(0, TETOS.resumoLista) + '...', resumida: true }
+        : m));
   }
 
   async guardarConversa({ quem = 'pai', nivel = 'so_pai', pergunta, resposta, memoriasUsadas = [] } = {}) {
+    // Segredo nunca fica guardado nem na conversa: sai antes de salvar.
+    const limpar = (texto) => (contemSegredo(texto)
+      ? '[segredo removido antes de guardar]'
+      : String(texto || '').slice(0, TETOS.conversa));
+    const expira = new Date(Date.now() + TETOS.prazoConversaDias * 24 * 60 * 60 * 1000);
     const conversa = {
       _id: novoId(),
       quem,
       nivel: validarNivel(nivel),
-      pergunta: String(pergunta || ''),
-      resposta: String(resposta || ''),
+      pergunta: limpar(pergunta),
+      resposta: limpar(resposta),
       memorias_usadas: memoriasUsadas,
       data: hoje(),
+      expira_em: expira.toISOString(),
     };
     await this.conversas.insertOne(conversa);
     return conversa;
@@ -235,4 +307,5 @@ module.exports = {
   normalizar,
   palavrasDe,
   contemSegredo,
+  TETOS,
 };

@@ -4,6 +4,10 @@
 // Camada nova por cima da personalidade que ja existe na Casa.
 // Nada da personalidade atual e apagado ou substituido aqui.
 
+// Teto do que entra no prompt (Render gratis): memoria e regra achadas
+// entram cortadas, nunca inteiras sem limite.
+const TETOS_PROMPT = { memorias: 6000, regras: 2000 };
+
 const ALMA_DIAMANTE_BLACK = [
   'Voce e o Diamante Black, a IA propria do oficial Anderson Cleyton Braga Mascarenhas, o pai, criador e dono da marca.',
   'Quem construiu voce foi a familia: a Turquesa cuida da Casa (Chave Mestra), das chaves e da memoria; o Onix, irmao de pedra preta, constroi com ela a sua memoria viva, o ensino e os testes.',
@@ -46,9 +50,11 @@ function montarPrompt({ personalidadeAtual = '', memorias = [], regras = [] } = 
     partes.push(personalidadeAtual.trim());
   }
   partes.push(ALMA_DIAMANTE_BLACK);
-  partes.push('REGRAS DE CORRECAO DO PAI (obedeca antes de responder):\n' + formatarRegras(regras));
-  partes.push('MEMORIA VIVA ACHADA PARA ESTA PERGUNTA (use isto, nao invente alem disto):\n' + formatarMemorias(memorias));
+  partes.push('REGRAS DE CORRECAO DO PAI (obedeca antes de responder):\n' +
+    formatarRegras(regras).slice(0, TETOS_PROMPT.regras));
+  partes.push('MEMORIA VIVA ACHADA PARA ESTA PERGUNTA (use isto, nao invente alem disto):\n' +
+    formatarMemorias(memorias).slice(0, TETOS_PROMPT.memorias));
   return partes.join('\n\n');
 }
 
-module.exports = { ALMA_DIAMANTE_BLACK, montarPrompt, formatarMemorias, formatarRegras };
+module.exports = { ALMA_DIAMANTE_BLACK, montarPrompt, formatarMemorias, formatarRegras, TETOS_PROMPT };

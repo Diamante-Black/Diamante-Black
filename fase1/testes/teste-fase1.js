@@ -119,6 +119,45 @@ async function main() {
   assert.strictEqual(res.corpo.total, 3);
   console.log('OK 8 - lista do pai com 3 memorias ativas');
 
+  // 9) Regra so_pai nao aparece nem conta em conversa publica/familia.
+  res = fakeRes();
+  await handlers.conversar(comoPublico({ mensagem: 'Cadastro novo pedindo cartao, pode?' }), res);
+  assert.strictEqual(res.corpo.regras_usadas, 0, 'regra so_pai nao pode contar no publico');
+  const regrasFamilia = await memoria.buscarRegras('cadastro novo cartao', { nivel: 'familia' });
+  assert.strictEqual(regrasFamilia.length, 0, 'regra so_pai nao pode aparecer para familia');
+  const regrasPai = await memoria.buscarRegras('cadastro novo cartao', { nivel: 'so_pai' });
+  assert.ok(regrasPai.length >= 1, 'regra so_pai tem que aparecer para o pai');
+  console.log('OK 9 - regra so_pai segurada de familia e publico');
+
+  // 10) Segredo recusado tambem na correcao e removido da conversa.
+  res = fakeRes();
+  await handlers.corrigir(comoPai({
+    titulo: 'Regra do gratis',
+    textoCerto: 'token=abc123segredo',
+  }), res);
+  assert.strictEqual(res.statusCode, 400, 'segredo na correcao tem que ser recusado');
+  const conversaGuardada = await memoria.guardarConversa({
+    quem: 'pai', nivel: 'so_pai',
+    pergunta: 'minha senha=abc123segredo guarda ai',
+    resposta: 'ok',
+  });
+  assert.ok(!conversaGuardada.pergunta.includes('abc123'), 'segredo nao pode ficar na conversa');
+  assert.ok(conversaGuardada.expira_em, 'conversa guardada precisa de prazo');
+  console.log('OK 10 - segredo barrado na correcao e na conversa, com prazo');
+
+  // 11) Tetos respeitados: ensinamento grande, etiquetas e lista.
+  res = fakeRes();
+  await handlers.ensinar(comoPai({ titulo: 'Grande', texto: 'x'.repeat(4001) }), res);
+  assert.strictEqual(res.statusCode, 400, 'ensinamento acima do teto tem que ser recusado');
+  const comEtiquetas = await memoria.ensinar({
+    titulo: 'Etiquetas', texto: 'teste de teto de etiquetas',
+    etiquetas: Array.from({ length: 30 }, (_, i) => 'etiqueta' + i),
+  });
+  assert.ok(comEtiquetas.etiquetas.length <= 12, 'etiquetas tem teto');
+  const listaResumida = await memoria.listar({ nivel: 'so_pai', limite: 999, resumida: true });
+  assert.ok(listaResumida.length <= 50, 'lista tem teto');
+  console.log('OK 11 - tetos de ensinamento, etiquetas e lista respeitados');
+
   console.log('\nPROVA LOCAL DA FASE 1: passou em tudo.');
 }
 
