@@ -605,7 +605,13 @@ class WhatsAppDiamante {
     }
     return undefined; // sem midia prometida: so texto
   }
-  legendaCurta(resposta) {
+  legendaCurta(resposta, tipo) {
+    // Legenda limpa (prova do pai: titulo cortado "Ande" e
+    // "Meste" na legenda). Foto/video do armario vai com
+    // legenda simples, sem titulo cortado.
+    if (/^Achei no arm[aá]rio:/.test(String(resposta || "")))
+      return tipo === "video"
+        ? "Achei no armário, pai 🎬" : "Achei no armário, pai 📸";
     return String(resposta || "")
       .replace(/\s*T[aá] a[ií][^.]*embaixo\.?/gi, "")
       .replace(/, aperta o play\.?/gi, ".")
@@ -626,7 +632,7 @@ class WhatsAppDiamante {
       return "nao-achada";
     }
     await this.esperarAntesEnviar();
-    const legenda = this.legendaCurta(resposta);
+    const legenda = this.legendaCurta(resposta, midia.tipo);
     if (midia.tipo === "imagem")
       await this.sock.sendMessage(para,
         { image: midia.dados, caption: legenda });

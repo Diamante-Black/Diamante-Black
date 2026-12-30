@@ -117,6 +117,19 @@ const msgDono = (texto, citado) => ({
       whats.logs.some((l) => /citada entrou como contexto/.test(l)));
   }
 
+  // Legenda limpa: titulo cortado nao vai pra legenda.
+  {
+    const { whats, enviadas } = await cenario(async () => ({
+      resposta: "Achei no armário: Pai Criador Meste do " +
+        "Diamante Black Ande. Tá aí embaixo.",
+      imagem: { id: "img1", titulo: "cortado" },
+    }));
+    await whats.receber(msgDono("manda a foto do pai"));
+    confere("legenda limpa sem titulo cortado",
+      enviadas.length === 1 &&
+      enviadas[0].caption === "Achei no armário, pai 📸");
+  }
+
   console.log("\n" + passou + "/" + total);
   process.exit(passou === total ? 0 : 1);
 })();

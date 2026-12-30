@@ -694,3 +694,7 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
 - Contexto de canal no WhatsApp: privado do dono vai
   identificado pro cerebro (quem fala e o pai, dono e
   mestre, sem numero), mesmo falando em terceira pessoa.
+- Midia so quando pedida (manda/cade/mostra foto, imagem
+  ou video); falar de pai/amor nao dispara foto, e citado
+  e contexto, nao gatilho. Legenda de foto/video do
+  armario limpa, sem titulo cortado.

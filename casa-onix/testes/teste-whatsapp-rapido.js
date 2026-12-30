@@ -98,6 +98,18 @@ const armarioFalso = {
     !/\d{10,}/.test(corpoCasa.mensagem) &&
     r3.resposta.includes("cerebro falso"));
 
+  // Midia so quando pedida: citar e falar de amor nao
+  // dispara foto sozinha, responde texto pelo cerebro.
+  const r4 = await responderWhatsAppRapido(
+    armarioFalso,
+    '[citando: "Manda sua imagem aí"] Seu pai Te ama',
+    "so_pai",
+    { canal: "whatsapp", onde: "privado", quem: "dono" });
+  confere("falar de pai/amor citando nao dispara foto",
+    !r4.imagem && !r4.video &&
+    r4.resposta.includes("cerebro falso") &&
+    corpoCasa.mensagem.includes("Seu pai Te ama"));
+
   console.log("\n" + passou + "/" + total);
   process.exit(passou === total ? 0 : 1);
 })();

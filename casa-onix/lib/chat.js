@@ -14,7 +14,13 @@ function ehContagem(pergunta) {
     /(livro|documento|arquivo)/.test(p);
 }
 function ehPedidoImagem(pergunta) {
-  return /(capa|imagem|foto)/.test(limpo(pergunta));
+  // Midia so quando pedida (prova do pai 2026-12-30: ele
+  // falou "Seu pai Te ama" citando outra mensagem e veio
+  // foto sozinha). Mencionar foto/pai/amor nao dispara:
+  // tem que pedir (manda/cade/mostra/quero ver...).
+  const p = limpo(pergunta);
+  return /(cade|manda|mostra|quero ver|me mostra|traz|envia|passa|devolve)/.test(p) &&
+    /(capa|imagem|foto)/.test(p);
 }
 function ehLivro(doc) {
   return /\.(pdf|txt|md|json|csv|zip)$/i.test(doc.titulo || "") ||
@@ -832,10 +838,11 @@ module.exports = { responderChat: responderChatVisao };
 function ehPedidoFotoDoPai(pergunta) {
   const p = limpo(pergunta);
   if (ehContagem(p)) return false;
-  if (ehPedidoImagem(p)) return true;
   const pede = /(cade|manda|mostra|quero ver|me mostra|traz|envia|passa ai|passa a)/.test(p);
+  if (!pede) return false;
+  if (ehPedidoImagem(p)) return true;
   const alvo = /(pai|criador|mestre|anderson)/.test(p);
-  return pede && alvo;
+  return alvo;
 }
 function nomeFotoExibido(imagem) {
   const titulo = String(imagem.titulo || "").trim();
@@ -1407,9 +1414,13 @@ async function responderWhatsAppRapido(
   if (!texto) return { erro: "pergunta vazia" };
   if (SEGREDO.test(texto))
     return { erro: "segredo nao vai no chat nem para o cerebro" };
-  const especial = ehContagem(texto) || ehPedidoImagem(texto) ||
-    ehPedidoCaraDele(texto) || ehPedidoFotoDoPai(texto) ||
-    ehPedidoVideo(texto) || ehPedidoGuardar(texto);
+  // Citado e contexto pro cerebro, nao gatilho de midia:
+  // especial se decide na fala dele, sem o prefixo citado.
+  const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
+  const especial = ehContagem(falaDele) ||
+    ehPedidoImagem(falaDele) ||
+    ehPedidoCaraDele(falaDele) || ehPedidoFotoDoPai(falaDele) ||
+    ehPedidoVideo(falaDele) || ehPedidoGuardar(falaDele);
   if (especial) {
     const resultado = await responderChatGuardarAnexo(
       armario, texto, nivel);
