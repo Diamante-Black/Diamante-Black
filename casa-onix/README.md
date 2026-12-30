@@ -315,3 +315,14 @@ final do livro, segredo barrado, correção virando regra, estado.
   vira falha quando o teto geral estoura. Prova atualizada:
   HTML, HTML e JSON certo na terceira = resposta certa;
   HTML nas tres = falha honesta simples.
+
+- Regra da Turquesa (respostas 2026-12-30): diagnostico
+  dela confirma DOCTYPE = pagina de acordando do Render,
+  rota da Casa responde JSON. Valores ajustados: 3
+  tentativas, espera 5s e 15s entre elas, 120s por
+  tentativa (teto sobe de 90 pra 120), so em HTML/5xx/
+  rede, nunca 400/401, falha em portugues simples.
+  Repetir igual em ate 10 min cai no cache de busca dela
+  sem gastar cota de pesquisa (cerebro roda de novo).
+  Esperas configuraveis por variavel so pra teste curto;
+  valores reais 5/15/120 no codigo, provados em teste.

@@ -11,6 +11,8 @@ process.env.ONIX_ADMIN_KEY = "chave-admin-de-teste";
 process.env.LIGACAO_TURQUESA_KEY = "chave-ligacao-de-teste";
 process.env.CASA_CHAT_RETRY_MS = "50";
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const { servidor } = require("../server");
 
 let passou = 0, total = 0;
@@ -120,6 +122,14 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
     pagina.includes("lerRespostaChatSegura") &&
     pagina.includes("Tentando de novo") &&
     pagina.includes("mensagemSimplesChat"));
+
+  const codigoChat = fs.readFileSync(
+    path.join(__dirname, "..", "lib", "chat.js"), "utf8");
+  confere("valores reais da Turquesa no codigo: 120s, 5s e 15s",
+    codigoChat.includes("|| 120000") &&
+    codigoChat.includes("|| 5000") &&
+    codigoChat.includes("baseRetry * 3") &&
+    pagina.includes("tentativa===0?5000:15000"));
 
   console.log("\n" + passou + "/" + total + " provas passaram");
   servidor.close();

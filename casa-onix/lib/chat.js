@@ -926,12 +926,15 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
   if (!base || !chave) return null;
   const caminho = process.env.CASA_CHAT_CAMINHO ||
     "/cliente/diamante-black/conversar";
-  const esperaTotal = Number(process.env.CASA_CHAT_TIMEOUT_MS) || 90000;
-  // Rodizio (ajuste do pai): ate 3 tentativas no total,
-  // esperando 3s e depois 6s entre elas, dentro do teto.
-  const baseRetry = Number(process.env.CASA_CHAT_RETRY_MS) || 3000;
-  const esperasRetry = [baseRetry, baseRetry * 2];
-  const comeco = Date.now();
+  // Regra da Turquesa 2026-12-30: 3 tentativas, espera 5s
+  // e 15s entre elas, 120s por tentativa (teto sobe de 90
+  // pra 120), so em HTML/5xx/rede, nunca 400/401. Repetir
+  // igual em ate 10 min cai no cache de busca da Casa, sem
+  // gastar cota de pesquisa de novo.
+  const esperaPorTentativa =
+    Number(process.env.CASA_CHAT_TIMEOUT_MS) || 120000;
+  const baseRetry = Number(process.env.CASA_CHAT_RETRY_MS) || 5000;
+  const esperasRetry = [baseRetry, baseRetry * 3];
   const corpo = {
     mensagem: pergunta,
     nivel,
@@ -943,11 +946,9 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
   };
   if (foto) corpo.foto = foto;
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    const restante = esperaTotal - (Date.now() - comeco);
-    if (restante <= 0)
-      throw new Error(MSG_CASA_ACORDANDO);
     const controle = new AbortController();
-    const relogio = setTimeout(() => controle.abort(), restante);
+    const relogio = setTimeout(
+      () => controle.abort(), esperaPorTentativa);
     try {
       const resposta = await fetch(base.replace(/\/+$/, "") + caminho, {
         method: "POST",
@@ -964,16 +965,16 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
           throw new Error("a Casa respondeu sem texto, sem inventar");
         return dados;
       }
-      // 500 em JSON com motivo da Casa nao e sono: nao
-      // repete e o motivo simples aparece. Sono e pagina
-      // HTML ou 502/503/504 do Render acordando.
-      const acordando = ehCasaAcordando(resposta.status, html);
-      if (acordando && tentativa < 2 &&
-          Date.now() - comeco + esperasRetry[tentativa] < esperaTotal) {
+      const retentavel = html || resposta.status >= 500;
+      if (retentavel && tentativa < 2) {
         await new Promise((r) => setTimeout(r, esperasRetry[tentativa]));
         continue;
       }
-      if (acordando) throw new Error(MSG_CASA_ACORDANDO);
+      if (ehCasaAcordando(resposta.status, html))
+        throw new Error(MSG_CASA_ACORDANDO);
+      if (resposta.status >= 500)
+        throw new Error(erroSimplesCasa(dados.erro) ||
+          "a Casa falhou agora, sem inventar resposta");
       if (resposta.status === 401 || resposta.status === 403)
         throw new Error(
           "a chave do Diamante Black não foi aceita na Casa");
@@ -986,8 +987,7 @@ async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
           "espera um pouco e pergunta de novo");
       // Rede caiu no meio (casa acordando pode derrubar a
       // conexao): uma nova tentativa, igual ao HTML.
-      if (erro instanceof TypeError && tentativa < 2 &&
-          Date.now() - comeco + esperasRetry[tentativa] < esperaTotal) {
+      if (erro instanceof TypeError && tentativa < 2) {
         await new Promise((r) => setTimeout(r, esperasRetry[tentativa]));
         continue;
       }

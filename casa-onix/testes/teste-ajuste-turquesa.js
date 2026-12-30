@@ -3,6 +3,8 @@
 // e imagem_id. Cerebro falso local captura o que foi enviado.
 process.env.ONIX_ADMIN_KEY = "chave-admin-de-teste";
 process.env.LIGACAO_TURQUESA_KEY = "chave-ligacao-de-teste";
+// Espera curta so em teste; no codigo real e 5s/15s.
+process.env.CASA_CHAT_RETRY_MS = "50";
 const http = require("http");
 const { servidor, armario } = require("../server");
 
