@@ -6,6 +6,7 @@ const path = require("path");
 const { Armario } = require("./lib/armario");
 const { iniciarUpload, receberFatia, finalizarUpload } = require("./lib/arquivo");
 const { responderChat } = require("./lib/chat");
+const { ICONES_PWA } = require("./lib/icones-pwa");
 
 const armario = new Armario();
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
@@ -103,6 +104,34 @@ const servidor = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store" });
       return res.end(pagina);
+    }
+    // PWA 2026-12-30 (pedido do pai): manifest, icones com a
+    // cara do Diamante Black e service worker rede-primeiro
+    // sem cache, servidos GET e HEAD igual (licao do monitor).
+    // Publicos de proposito: icone e manifest nao tem segredo.
+    const arquivosPwa = {
+      "/manifest.webmanifest": "application/manifest+json; charset=utf-8",
+      "/icone-192.png": "image/png",
+      "/icone-512.png": "image/png",
+      "/icone-maskable-192.png": "image/png",
+      "/icone-maskable-512.png": "image/png",
+      "/sw.js": "text/javascript; charset=utf-8",
+    };
+    if ((req.method === "GET" || req.method === "HEAD") &&
+        arquivosPwa[url.pathname]) {
+      // Icone vem do base64 de lib/icones-pwa.js (o push so
+      // aceita texto); manifest e sw vem do arquivo em public.
+      const arquivo = ICONES_PWA[url.pathname]
+        ? Buffer.from(ICONES_PWA[url.pathname], "base64")
+        : fs.readFileSync(
+          path.join(__dirname, "public", url.pathname.slice(1)));
+      res.writeHead(200, {
+        "content-type": arquivosPwa[url.pathname],
+        "content-length": arquivo.length,
+        "cache-control": url.pathname === "/sw.js"
+          ? "no-store" : "public, max-age=86400",
+      });
+      return res.end(req.method === "HEAD" ? undefined : arquivo);
     }
     if (!LIGADO()) return responder(res, 503, { erro: "casa do Onix desligada" });
 

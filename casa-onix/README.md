@@ -336,3 +336,29 @@ final do livro, segredo barrado, correção virando regra, estado.
   locais (HEAD /health 200 sem corpo, HEAD / 200 sem corpo,
   GET /health igual, GET / com pagina, protegida 401),
   mais as antigas inteiras.
+
+- PWA da casa (2026-12-30, pedido do pai): a casa vira app
+  instalavel no Poco com a cara do Diamante Black que o pai
+  mandou (personagem preto/azul neon com diamante na mao).
+  Icones gerados da imagem dele sem deformar: icone-512.png
+  e icone-192.png (any) e icone-maskable-512/192.png com a
+  cara a 80% sobre fundo preto azulado pra mascara redonda
+  nao cortar. manifest.webmanifest: nome e nome curto
+  "Diamante Black", start_url /, display standalone, tema e
+  fundo #020617. Tela so ganhou no head: link do manifest,
+  theme-color, icones e registro do service worker; nada de
+  comportamento mudou, chave salva continua. Server serve
+  manifest, icones e sw.js em GET e HEAD (licao do monitor).
+  Service worker rede primeiro e SEM cache nenhum: nao
+  guarda pagina nem resposta e apaga cache que exista, pra
+  o Poco nunca ficar preso em tela velha depois de deploy.
+  Prova: `node testes/teste-pwa.js` — 14 provas locais
+  (manifest, tamanhos reais dos icones, tela ligada, GET e
+  HEAD 200, sw sem cache, health e chat intactos), mais as
+  antigas inteiras. Instalar no Poco: abrir a casa no
+  navegador, menu (tres pontinhos), "Instalar app" ou
+  "Adicionar a tela inicial".
+  Nota: o push daqui so aceita texto, entao os PNG tambem
+  viajam em base64 em lib/icones-pwa.js e o server entrega
+  o PNG de verdade nas rotas /icone-*.png, igual ao arquivo
+  em public/. Com isso a prova do PWA fecha 15/15.
