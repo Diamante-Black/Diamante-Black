@@ -2,7 +2,13 @@
 // Cerebro e personalidade vivem na Casa da Turquesa; aqui so
 // busca no armario e chama a Casa quando as variaveis existirem.
 // Sem cerebro ligado ou com falha: trechos honestos, sem fingir IA.
-const SEGREDO = /(mongodb(\+srv)?:\/\/|api[_-]?key|token|senha|password|cookie|bearer\s)/i;
+// Trava de segredo do chat consertada 2026-12-30 (revisao
+// trazida pelo pai): a trava velha /senha/ casava dentro
+// de "deSENHA-me um carneiro" e barrava a pergunta. Agora
+// segredo so palavra inteira com contexto de valor, igual
+// ao upload: "senha:"/"token:" barra, "desenha-me" passa.
+const SEGREDO =
+  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\bbearer\s+[a-z0-9._-]{8,})/i;
 
 function limpo(texto) {
   return String(texto || "").toLowerCase().normalize("NFD")

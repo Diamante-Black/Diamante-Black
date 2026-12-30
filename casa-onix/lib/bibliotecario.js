@@ -952,3 +952,126 @@ module.exports = { ...module.exports,
   paginaPedida, responderPagina,
   chamarGemini, testarBibliotecarioGemini,
   organizarFichaGemini };
+
+// =================================================
+// DUAS Gemini (ordem do pai, 2026-12-30: "Faz um
+// codigo de 2 ai... faz o teste das suas / Duas").
+// Primeira chave: variavel GEMINI_API_KEY do Render.
+// Segunda chave: variavel GEMINI_API_KEY_2 do Render,
+// reserva: se a primeira faltar, falhar ou limitar,
+// a segunda entra no uso. Valor de chave nunca aparece
+// em resposta, log ou codigo: so o nome da variavel e
+// qual das duas respondeu. Porta admin de teste testa
+// as DUAS separadamente e diz ok/erro de cada uma em
+// portugues simples. Redefinicoes abaixo vencem as de
+// cima (padrao da casa: codigo so cresce).
+// =================================================
+function chavesGemini() {
+  // O pai ja colocou as duas no Render vindas da
+  // Turquesa e respondeu "1 2" pros nomes: primeira
+  // aceita GEMINI_API_KEY ou GEMINI_API_KEY_1, segunda
+  // e GEMINI_API_KEY_2. Testa do jeito que ja esta la,
+  // sem ele precisar renomear nada. O recado diz qual
+  // nome de variavel foi achado (valor nunca aparece).
+  const primeiraVariavel = process.env.GEMINI_API_KEY
+    ? "GEMINI_API_KEY"
+    : "GEMINI_API_KEY_1";
+  return [
+    { qual: "primeira", variavel: primeiraVariavel,
+      chave: process.env.GEMINI_API_KEY ||
+        process.env.GEMINI_API_KEY_1 || "" },
+    { qual: "segunda", variavel: "GEMINI_API_KEY_2",
+      chave: process.env.GEMINI_API_KEY_2 || "" },
+  ];
+}
+async function chamarGeminiComChave(texto, tetoMs, info) {
+  if (!info.chave)
+    return { ok: false, sem_chave: true, qual: info.qual,
+      variavel: info.variavel,
+      recado: "sem chave: variavel " + info.variavel +
+        " ainda nao esta no Render" };
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), tetoMs);
+  try {
+    const r = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/" +
+      "models/" + MODELO_GEMINI + ":generateContent",
+      { method: "POST", signal: controle.signal,
+        headers: { "content-type": "application/json",
+          "x-goog-api-key": info.chave },
+        body: JSON.stringify({ contents: [{ parts: [
+          { text: String(texto || "").slice(0, 8000) }] }] }) });
+    const dados = await r.json().catch(() => ({}));
+    if (!r.ok)
+      return { ok: false, status: r.status,
+        qual: info.qual, variavel: info.variavel,
+        recado: "Gemini respondeu erro " + r.status +
+          " na " + info.qual + " chave (" +
+          info.variavel + ", valor nao mostrado)" };
+    const resposta = (((dados.candidates || [])[0] || {})
+      .content || {}).parts || [];
+    return { ok: true, modelo: MODELO_GEMINI,
+      qual: info.qual, variavel: info.variavel,
+      texto: resposta.map((p) => p.text || "").join("")
+        .trim() };
+  } catch (erro) {
+    return { ok: false, qual: info.qual,
+      variavel: info.variavel,
+      recado: "nao consegui falar com a Gemini na " +
+        info.qual + " chave agora: " +
+        (erro.name === "AbortError"
+          ? "demorou demais" : erro.message) };
+  } finally { clearTimeout(relogio); }
+}
+async function chamarGemini(texto, tetoMs = 30000) {
+  const [primeira, segunda] = chavesGemini();
+  if (!primeira.chave && !segunda.chave)
+    return { ok: false, sem_chave: true,
+      recado: "sem chave: variaveis GEMINI_API_KEY " +
+        "(ou GEMINI_API_KEY_1) e GEMINI_API_KEY_2 " +
+        "ainda nao estao no Render" };
+  let ultimaFalha = null;
+  for (const info of [primeira, segunda]) {
+    if (!info.chave) continue;
+    const r = await chamarGeminiComChave(texto, tetoMs, info);
+    if (r.ok)
+      return { ...r,
+        reserva_usada: info.qual === "segunda" &&
+          Boolean(primeira.chave) };
+    ultimaFalha = r;
+  }
+  return ultimaFalha;
+}
+async function testarBibliotecarioGemini() {
+  const [primeira, segunda] = chavesGemini();
+  const testarUma = async (info) => {
+    const r = await chamarGeminiComChave(
+      "Responda apenas: ok", 30000, info);
+    return r.ok
+      ? { ok: true, qual: info.qual,
+          variavel: info.variavel, modelo: r.modelo,
+          recado: info.qual + " chave (" + info.variavel +
+            ") respondeu de verdade" }
+      : { ok: false, qual: info.qual,
+          variavel: info.variavel,
+          sem_chave: Boolean(r.sem_chave),
+          status: r.status || null, recado: r.recado };
+  };
+  const resultadoPrimeira = await testarUma(primeira);
+  const resultadoSegunda = await testarUma(segunda);
+  const algumaOk = resultadoPrimeira.ok || resultadoSegunda.ok;
+  return {
+    ok: algumaOk,
+    sem_chave: !primeira.chave && !segunda.chave,
+    modelo: algumaOk ? MODELO_GEMINI : null,
+    primeira: resultadoPrimeira,
+    segunda: resultadoSegunda,
+    recado: "primeira chave: " +
+      (resultadoPrimeira.ok ? "ok" : "erro") +
+      "; segunda chave: " +
+      (resultadoSegunda.ok ? "ok" : "erro"),
+  };
+}
+module.exports = { ...module.exports,
+  chavesGemini, chamarGeminiComChave,
+  chamarGemini, testarBibliotecarioGemini };

@@ -38,7 +38,7 @@ servidor.listen(0, async () => {
   confere("painel escondido ate entrar, grupos neon intactos",
     tela.includes('<div id="painel" style="display:none">') &&
     tela.includes("💬 Chat — converse com Diamante Black") &&
-    tela.includes("📂 PDF TXT ZIP vídeos até 5 minutos, imagens só") &&
+    tela.includes("📂 PDF TXT ZIP código vídeos até 5 minutos, imagens só") &&
     (tela.match(/class="grupo"/g) || []).length === 10);
   confere("sair/apagar volta pra entrada, salva confere sozinha",
     tela.includes('onclick="sair()">Sair</button>') &&

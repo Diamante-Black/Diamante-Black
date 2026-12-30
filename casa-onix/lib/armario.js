@@ -395,8 +395,10 @@ module.exports = { Armario, NIVEIS };
 // redigido antes de guardar.
 const TETO_TROCAS_HISTORICO = 20;
 function redigirSegredoHistorico(texto) {
+  // Palavra inteira (2026-12-30): "desenha-me" nao vira
+  // "de[segredo removido]-me" no historico guardado.
   return String(texto || "").replace(
-    /(mongodb(\+srv)?:\/\/\S+|api[_-]?key|token|senha|password|cookie|bearer)(\s*[:=]\s*\S+|\s+\S+)?/gi,
+    /(mongodb(\+srv)?:\/\/\S+|\bapi[_-]?key\b|\btoken\b|\bsenha\b|\bpassword\b|\bcookie\b|\bbearer\b)(\s*[:=]\s*\S+|\s+\S+)?/gi,
     "[segredo removido]");
 }
 function fichaTroca(t) {

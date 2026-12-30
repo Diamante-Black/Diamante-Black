@@ -888,3 +888,28 @@ verdes. Grupo continua desligado.
   15/15 (pagina 5 e 50 certas, 250/87 honesto, pagina
   toda, qualquer livro pagina 5, raposa, antigo sem
   marca, reenvio, Gemini sem variavel).
+
+## Duas Gemini + desenha + codigo solto (2026-12-30)
+
+- Bibliotecaria le DUAS chaves do Render: primeira
+  GEMINI_API_KEY ou GEMINI_API_KEY_1 (o pai ja colocou
+  as duas vindas da Turquesa, nomes "1 2", sem precisar
+  renomear), segunda GEMINI_API_KEY_2 de reserva: se a
+  primeira faltar, falhar ou limitar, a segunda entra.
+- Porta admin GET /bibliotecario/teste testa as DUAS
+  separadamente e responde ok/erro de cada uma em
+  portugues simples, com o nome da variavel achada;
+  valor de chave nunca aparece.
+- Trava velha do chat consertada: "me desenha um
+  carneiro" nao e mais barrado como segredo (a trava
+  /senha/ casava dentro de deSENHA); segredo so palavra
+  inteira com contexto de valor, igual ao upload.
+  Redacao do historico idem.
+- Codigo solto entra no enviar arquivo: .js/.html e
+  afins de texto guardam em pedacos igual livro, tambem
+  dentro de ZIP, com etiqueta automatica "codigo".
+  Variavel e nome de campo passam; segredo cravado no
+  codigo (valor entre aspas, banco com senha, chave com
+  cara de chave) continua barrado honesto.
+- Prova nova testes/teste-duas-gemini-codigo.js 12/12
+  (chaves falsas locais); 39 suites verdes no total.

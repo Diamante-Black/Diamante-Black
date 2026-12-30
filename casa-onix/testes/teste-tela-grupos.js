@@ -24,7 +24,7 @@ servidor.listen(0, async () => {
     !tela.includes("Pergunta de gente") &&
     !tela.includes("quantos livros você tem? Quem é o Raskólnikov"));
   confere("enviar arquivo so com o comentario curto do pai",
-    tela.includes("📂 PDF TXT ZIP vídeos até 5 minutos, imagens só") &&
+    tela.includes("📂 PDF TXT ZIP código vídeos até 5 minutos, imagens só") &&
     !tela.includes("Limite honesto") && !tela.includes("512 MB"));
   confere("subtitulo longo e historico longo sairam",
     !tela.includes("Segundo armário do Diamante Black") &&

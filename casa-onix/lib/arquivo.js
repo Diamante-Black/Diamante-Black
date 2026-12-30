@@ -13,7 +13,15 @@ const { VIDEO_EXT, comprimirVideo } = require("./video");
 sharp.cache(false); sharp.concurrency(1); // poupa a memoria do Render
 
 const FATIA_BYTES = 384 * 1024;
-const TEXTO_EXT = [".txt", ".md", ".json", ".csv"];
+// Codigo do pai entra solto (2026-12-30, revisao trazida
+// por ele): .js/.html e afins de texto guardam em pedacos
+// igual livro, tambem dentro de ZIP. Segredo de verdade
+// dentro do codigo continua barrado (ver fim do arquivo).
+const CODIGO_EXT = [".js", ".mjs", ".cjs", ".ts", ".html",
+  ".htm", ".css", ".py", ".php", ".java", ".c", ".cpp",
+  ".h", ".sh", ".yml", ".yaml", ".xml", ".sql"];
+const TEXTO_EXT = [".txt", ".md", ".json", ".csv",
+  ...CODIGO_EXT];
 const IMAGEM_EXT = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
 const SEGREDO = /(mongodb(\+srv)?:\/\/|api[_-]?key|token|senha|password|cookie|bearer\s)/i;
 const envios = new Map();
@@ -869,3 +877,132 @@ async function processarPdf(armario, caminho, nome, opcoes) {
 }
 module.exports = { ...module.exports,
   guardarTextoComPaginas, processarPdf };
+
+// =================================================
+// Codigo solto no armario (2026-12-30, ordem do pai:
+// "duas" Gemini + fase ja proposta). .js/.html e afins
+// guardam em pedacos igual texto, tambem dentro de ZIP
+// (CODIGO_EXT entrou em TEXTO_EXT no topo). Trava certa
+// pro codigo: variavel e nome de campo passam
+// (process.env.GEMINI_API_KEY, "x-goog-api-key",
+// const token = ...), segredo cravado no codigo barra:
+// valor entre aspas depois de senha/token/api_key,
+// endereco de banco com senha, chave com cara de chave.
+// Redefinicao de guardarTexto (a ultima vence), igual
+// as anteriores: sucesso so conferido no banco.
+// =================================================
+const SEGREDO_NO_CODIGO = new RegExp(
+  "mongodb(\\+srv)?:\\/\\/[^\\s\"']+:[^\\s\"'@]+@" +
+  "|\\bAQ\\.[A-Za-z0-9_-]{20,}" +
+  "|\\bAIza[A-Za-z0-9_-]{20,}" +
+  "|\\bbearer\\s+[a-z0-9._-]{20,}" +
+  "|\\b(senha|password|api[_-]?key|token|cookie)" +
+  "\\s*[:=]\\s*[\"'][^\"'\\s]{8,}[\"']", "i");
+async function guardarTexto(armario, caminho, nome, opcoes,
+  textoPronto) {
+  const titulo = (opcoes.titulo || nome).slice(0, 120);
+  const ext = path.extname(nome).toLowerCase();
+  const ehCodigo = CODIGO_EXT.includes(ext);
+  // Codigo: le inteiro pra conferir segredo cravado no
+  // arquivo todo, nao so no comeco. Codigo gigante
+  // (acima de 5 MB) volta pro caminho em fluxo com a
+  // conferencia do comeco, sem fingir que varreu tudo.
+  if (ehCodigo && textoPronto === undefined &&
+      fs.statSync(caminho).size <= 5 * 1024 * 1024)
+    textoPronto = fs.readFileSync(caminho, "utf8");
+  const digital = textoPronto !== undefined
+    ? crypto.createHash("sha256").update(textoPronto).digest("hex")
+    : await impressaoArquivo(caminho);
+  const existente = await armario.documentoPorImpressao(digital);
+  if (existente && existente.quantidade_pedacos > 0) {
+    const gravados = await armario
+      .contarPedacosDocumento(existente.id);
+    if (gravados > 0)
+      return { nome, tipo: "texto", titulo: existente.titulo,
+        duplicado: true, pedacos: gravados,
+        recado: "duplicado reconhecido, ja estava no armario com " +
+          gravados + " pedacos gravados" };
+  }
+  if (existente && !existente.quantidade_pedacos)
+    await armario.removerDocumento(existente.id);
+  let comeco = textoPronto !== undefined
+    ? textoPronto.slice(0, 4000) : "";
+  if (textoPronto === undefined) {
+    const fd = fs.openSync(caminho, "r");
+    const buf = Buffer.alloc(8192);
+    const lidos = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    comeco = buf.slice(0, lidos).toString("utf8").slice(0, 4000);
+  }
+  const alvoSegredo = ehCodigo && textoPronto !== undefined
+    ? titulo + " " + nome + " " + textoPronto
+    : titulo + " " + nome + " " + comeco;
+  const trava = ehCodigo ? SEGREDO_NO_CODIGO
+    : SEGREDO_DE_VERDADE;
+  if (trava.test(alvoSegredo))
+    return { nome, tipo: "texto", titulo,
+      erro: "segredo nao entra no armario" };
+  const doc = armario.novoDocumentoArquivo({
+    titulo, fonte: nome, nivel: "so_pai",
+    etiquetas: opcoes.etiquetas || [],
+    impressao_digital: digital,
+  });
+  let resto = "", lote = [], totalCaracteres = 0;
+  const despejar = async (fim) => {
+    while (resto.length >= 2000 || (fim && resto.length > 0)) {
+      lote.push(resto.slice(0, 2000));
+      resto = resto.slice(2000);
+      if (lote.length >= 50) {
+        await armario.guardarPedacos(doc, lote); lote = [];
+      }
+    }
+    if (fim && lote.length) {
+      await armario.guardarPedacos(doc, lote); lote = [];
+    }
+  };
+  try {
+    if (textoPronto !== undefined) {
+      totalCaracteres = textoPronto.length;
+      resto = textoPronto;
+      await despejar(true);
+    } else {
+      const fluxo = fs.createReadStream(caminho,
+        { encoding: "utf8" });
+      for await (const parte of fluxo) {
+        totalCaracteres += parte.length;
+        resto += parte;
+        await despejar(false);
+      }
+      await despejar(true);
+    }
+  } catch (erro) {
+    await armario.apagarPedacosDocumento(doc.id).catch(() => {});
+    throw erroMongoCheio(erro);
+  }
+  if (!totalCaracteres || !doc.quantidade_pedacos) {
+    await armario.apagarPedacosDocumento(doc.id).catch(() => {});
+    return { nome, tipo: "texto", titulo,
+      erro: "arquivo de texto vazio, nada gravado" };
+  }
+  doc.total_caracteres = totalCaracteres;
+  await armario.registrarDocumento(doc);
+  const conferido = await armario.documentoPorImpressao(digital);
+  const pedacosGravados = await armario
+    .contarPedacosDocumento(doc.id);
+  if (!conferido || pedacosGravados !== doc.quantidade_pedacos) {
+    await armario.apagarPedacosDocumento(doc.id).catch(() => {});
+    await armario.removerDocumento(doc.id).catch(() => {});
+    return { nome, tipo: "texto", titulo,
+      erro: "nao conferiu gravado no banco (documento " +
+        (conferido ? "ok" : "ausente") + ", pedacos " +
+        pedacosGravados + " de " + doc.quantidade_pedacos +
+        "), nada dado como guardado" };
+  }
+  return { nome, tipo: "texto", titulo, duplicado: false,
+    pedacos: pedacosGravados, caracteres: totalCaracteres,
+    documento_id: doc.id,
+    recado: titulo + ": " + pedacosGravados +
+      " pedacos gravados e conferidos, inteiro, sem corte" };
+}
+module.exports = { ...module.exports,
+  CODIGO_EXT, guardarTexto, processarArquivo };
