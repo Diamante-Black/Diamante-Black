@@ -148,3 +148,31 @@ final do livro, segredo barrado, correção virando regra, estado.
   dois armários físicos atrás. Prova de junção (2 da Casa
   + 1 local = 3, sem duplicar) e de falha honesta no
   `teste-inventario.js`, agora 8 provas.
+
+## Contagem determinística (2026-12-30)
+
+- Prova nova no Poco, depois da junção: perguntando
+  "Quanto livro o pai deu pra vc estudar filho", o cérebro
+  respondeu de novo só os livros da Casa, com "Regras do
+  oficial" como livro e Crime e Castigo fora, mesmo
+  recebendo a ficha conjunta.
+- Agora contagem de livros/documentos não depende do
+  cérebro obedecer: a resposta sai direto do inventário
+  conjunto (local + Casa, deduplicado por título, com
+  título curto contido no longo reconhecido como o mesmo),
+  curta e com os nomes reais. `cerebro_ligado: false` e
+  `origem_resposta: inventario_conjunto`; se o outro
+  armário não responder, conta só o local avisando
+  honestamente (`inventario_local`). Histórico registra a
+  troca com essa origem. Tela mostra "conta dos dois
+  armários juntos".
+- Classificação apertada: documento de regras não é livro
+  mesmo em PDF — título/fonte/etiqueta com a palavra
+  "regra(s)" ou "detalhe dos projetos" sai da contagem de
+  livros, salvo etiqueta explícita `livro` (título
+  literário com "regras" e etiqueta livro continua livro).
+- Entende o jeito do pai: "quanto livro", "quantos livro
+  tu tem", "quais livros", "lista os livros".
+- Prova: `node testes/teste-contagem.js` — 11 provas
+  locais (cérebro falso teimoso nem é chamado na
+  contagem), mais as antigas inteiras.

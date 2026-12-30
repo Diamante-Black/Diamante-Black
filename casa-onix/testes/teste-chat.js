@@ -48,8 +48,8 @@ servidor.listen(0, async () => {
     { pergunta: "quantos livros voce tem?" });
   confere("contagem de livros certa, com nomes, sem contar texto solto",
     contagem.corpo.total_armario_onix === 2 &&
-    contagem.corpo.resposta.includes("crime e castigo") &&
-    contagem.corpo.resposta.includes("dracula") &&
+    contagem.corpo.resposta.includes("Crime e Castigo") &&
+    contagem.corpo.resposta.includes("Dracula") &&
     !contagem.corpo.resposta.includes("Louro"));
 
   const comecoAchado = await post("/chat", admin,
@@ -82,7 +82,7 @@ servidor.listen(0, async () => {
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
   confere("ligacao so_pai conta todos os livros (so_pai+familia)",
     ligacaoConta.corpo.total_armario_onix === 2 &&
-    ligacaoConta.corpo.resposta.includes("crime"));
+    ligacaoConta.corpo.resposta.includes("Crime"));
 
   const capa = await armario.guardarImagem({
     titulo: "crime-e-castigo pagina 1", origem: "pdf", pagina: 1,

@@ -67,11 +67,13 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
 
   const primeira = await post("/chat", admin,
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
+  // Contagem deterministica 2026-12-30: nao chama o cerebro.
   confere("primeira resposta lista os tres e guarda a troca",
-    primeira.corpo.resposta.includes("Crime e Castigo") &&
+    primeira.corpo.resposta.includes("Crime") &&
+    primeira.corpo.origem_resposta === "inventario_conjunto" &&
     primeira.corpo.historico_guardado === true &&
     primeira.corpo.historico_trocas === 1 &&
-    capturas[capturas.length - 1].historico.length === 0);
+    capturas.length === 0);
 
   const segunda = await post("/chat", admin,
     { pergunta: "qual livro tu recomenda que eu veja?", nivel: "so_pai" });
@@ -79,7 +81,7 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
   confere("segunda pergunta leva a troca anterior com a fala dele",
     capturaSegunda.historico.length === 1 &&
     capturaSegunda.historico[0].pergunta.includes("quantos livros") &&
-    capturaSegunda.historico[0].resposta.includes("Crime e Castigo") &&
+    capturaSegunda.historico[0].resposta.includes("Crime") &&
     segunda.corpo.resposta.includes("Crime e Castigo") &&
     segunda.corpo.historico_trocas === 2);
 
@@ -89,7 +91,9 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
     guardado.corpo.historico[0].pergunta.includes("quantos livros") &&
     guardado.corpo.historico[1].resposta.includes("Crime e Castigo") &&
     guardado.corpo.historico.every((t) =>
-      t.nivel === "so_pai" && t.data && t.origem === "cerebro_casa"));
+      t.nivel === "so_pai" && t.data) &&
+    guardado.corpo.historico[0].origem === "inventario_conjunto" &&
+    guardado.corpo.historico[1].origem === "cerebro_casa");
 
   const familiaAntes = await post("/chat", ligacao,
     { pergunta: "oi familia, tudo bem?", nivel: "familia" });

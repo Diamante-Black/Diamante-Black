@@ -114,7 +114,7 @@ servidor.listen(0, async () => {
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
   confere("chat da ligacao so_pai conta os 3 livros, txt fora",
     chatSoPai.corpo.total_armario_onix === 3 &&
-    chatSoPai.corpo.resposta.includes("crime"));
+    chatSoPai.corpo.resposta.includes("Crime"));
 
   const chatSemNivel = await post("/chat", ligacao,
     { pergunta: "quantos livros voce tem?" });

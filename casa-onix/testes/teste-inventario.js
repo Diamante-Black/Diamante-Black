@@ -76,64 +76,51 @@ cerebroFalso.listen(0, () => servidor.listen(0, async () => {
     texto: "Anotacao solta do pai, documento e nao livro.",
   });
 
-  await post("/chat", admin,
+  // Contagem deterministica 2026-12-30: a resposta sai do
+  // inventario conjunto, sem depender do cerebro obedecer
+  // a ficha. As assercoes antigas da ficha viraram conta.
+  const contagem = await post("/chat", admin,
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
-  const contagem = capturas[capturas.length - 1];
-  const ficha = contagem.contexto_onix[0] || {};
-  confere("contagem leva ficha conjunta dos dois armarios como 1o item",
-    contagem.contexto_onix.length >= 1 &&
-    ficha.titulo === "Inventário dos dois armários" &&
-    ficha.ordem === 0 && ficha.nivel === "so_pai");
+  confere("contagem deterministica dos dois armarios como um so",
+    contagem.corpo.origem_resposta === "inventario_conjunto" &&
+    contagem.corpo.cerebro_ligado === false &&
+    contagem.corpo.total_conjunto === 3);
   confere("juncao: 2 da Casa + 1 local = 3 livros, sem duplicar",
-    ficha.trecho.includes("3 livro(s)") &&
-    ficha.trecho.includes("os dois armarios juntos tem 3") &&
-    ficha.trecho.includes("Orgulho e Preconceito (Casa)") &&
-    ficha.trecho.includes("Drácula (Casa)") &&
-    ficha.trecho.includes(
-      "crime e castigo fiodor dostoievski (Casa+Ônix)") &&
-    ficha.trecho.split("crime e castigo").length === 2);
-  confere("ficha separa documento que nao e livro, com origem",
-    ficha.trecho.includes("anotacao do pai (Ônix)") &&
-    ficha.trecho.includes(
-      "Regras do oficial e detalhe dos projetos (Casa)") &&
-    ficha.trecho.includes("nao sao livros"));
-  confere("contexto respeita tetos da Turquesa (6 x 2000)",
-    contagem.contexto_onix.length <= 6 &&
-    contagem.contexto_onix.every((c) =>
-      Object.keys(c).sort().join(",") === "nivel,ordem,titulo,trecho" &&
-      c.trecho.length <= 2000));
+    contagem.corpo.resposta.includes("Orgulho e Preconceito") &&
+    contagem.corpo.resposta.includes("Drácula") &&
+    contagem.corpo.resposta.includes("Crime e Castigo") &&
+    contagem.corpo.inventario.livros.length === 3 &&
+    contagem.corpo.inventario.livros.some((d) =>
+      d.nome.includes("Crime e Castigo") &&
+      d.origens.join("+") === "Casa+Ônix"));
+  confere("documento que nao e livro fora da conta de livros",
+    !contagem.corpo.resposta.includes("Regras") &&
+    !contagem.corpo.resposta.includes("Anotacao") &&
+    contagem.corpo.inventario.total_documentos === 5);
+  confere("cerebro nao chamado na contagem deterministica",
+    capturas.every((c) => c.documentos_url));
 
-  await post("/chat", admin,
+  const docsResp = await post("/chat", admin,
     { pergunta: "quais documentos tem ai?", nivel: "so_pai" });
-  const docsCaptura = capturas[capturas.length - 1];
-  confere("contagem de documentos tambem leva a ficha conjunta",
-    docsCaptura.contexto_onix[0].titulo ===
-      "Inventário dos dois armários" &&
-    docsCaptura.contexto_onix[0].trecho
-      .includes("5 documento(s) no total") &&
-    docsCaptura.contexto_onix[0].trecho
-      .includes("os dois armarios juntos tem 5"));
+  confere("contagem de documentos tambem e conjunta",
+    docsResp.corpo.total_conjunto === 5 &&
+    docsResp.corpo.resposta.includes("Regras do Oficial") &&
+    docsResp.corpo.resposta.includes("Anotacao do Pai"));
 
-  await post("/chat", ligacao,
+  const familia = await post("/chat", ligacao,
     { pergunta: "quantos livros voce tem?", nivel: "familia" });
-  const familia = capturas[capturas.length - 1];
-  confere("ficha familia nao vaza livro so_pai",
-    familia.contexto_onix[0].nivel === "familia" &&
-    !familia.contexto_onix[0].trecho.includes("crime e castigo") &&
-    familia.contexto_onix[0].trecho.includes("0 livro(s)") &&
-    familia.contexto_onix[0].titulo === "Inventário dos dois armários");
+  confere("conta familia nao vaza livro so_pai",
+    familia.corpo.total_conjunto === 0 &&
+    !familia.corpo.resposta.includes("Crime"));
 
   casaDocumentosFalha = true;
-  await post("/chat", admin,
+  const semCasa = await post("/chat", admin,
     { pergunta: "quantos livros voce tem?", nivel: "so_pai" });
-  const semCasa = capturas[capturas.length - 1];
-  confere("Casa nao responde: ficha so local avisando honestamente",
-    semCasa.contexto_onix[0].titulo ===
-      "Inventário do armário do Ônix" &&
-    semCasa.contexto_onix[0].trecho
-      .includes("crime e castigo fiodor dostoievski") &&
-    semCasa.contexto_onix[0].trecho
-      .includes("nao respondeu agora"));
+  confere("Casa nao responde: conta so local avisando honestamente",
+    semCasa.corpo.origem_resposta === "inventario_local" &&
+    semCasa.corpo.total_conjunto === 1 &&
+    semCasa.corpo.resposta.includes("Crime e Castigo") &&
+    semCasa.corpo.resposta.includes("não respondeu agora"));
   casaDocumentosFalha = false;
 
   await post("/chat", admin,

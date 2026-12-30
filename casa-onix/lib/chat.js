@@ -478,3 +478,177 @@ async function fichaInventarioConjunto(docs, escolhidos, querLivros, nivel) {
     trecho: trecho.slice(0, 2000), ordem: 0, nivel,
   };
 }
+
+// Contagem deterministica 2026-12-30: prova nova no Poco,
+// depois da juncao dos armarios, o cerebro respondeu de
+// novo so os livros da Casa, com "Regras do oficial" como
+// livro e Crime e Castigo fora, mesmo recebendo a ficha
+// conjunta. Contagem nao depende mais do cerebro obedecer:
+// a resposta sai direto do inventario conjunto (local +
+// Casa, deduplicado), curta e com os nomes reais. O
+// historico continua registrando a troca, marcado
+// origem inventario_conjunto (ou inventario_local quando
+// o outro armario nao responde).
+function ehContagem(pergunta) {
+  const p = limpo(pergunta);
+  return /(quanto|quantos|quantas|quais|lista|listar|nomes)/.test(p) &&
+    /(livro|documento|arquivo)/.test(p);
+}
+function temEtiquetaLivro(doc) {
+  return Array.isArray(doc.etiquetas) &&
+    doc.etiquetas.some((e) => limpo(e) === "livro");
+}
+function ehDocumentoRegras(doc) {
+  const texto = limpo([doc.titulo, doc.fonte,
+    ...(Array.isArray(doc.etiquetas) ? doc.etiquetas : [])]
+    .filter(Boolean).join(" "));
+  return /(^| )regras?( |$)/.test(texto) ||
+    texto.includes("detalhe dos projetos");
+}
+function ehLivro(doc) {
+  if (temEtiquetaLivro(doc)) return true;
+  if (ehDocumentoRegras(doc)) return false;
+  const nome = String(doc.fonte || doc.titulo || "");
+  return /\.(pdf|epub)$/i.test(nome) ||
+    /^(pdf|epub)$/i.test(String(doc.formato || ""));
+}
+function ehLivroConjunto(doc) {
+  return ehLivro(doc);
+}
+function nomeBonito(titulo) {
+  const base = String(titulo || "sem titulo")
+    .replace(/\.(pdf|epub|txt|md|json|csv|zip)$/i, "")
+    .replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  const minusculas = ["de", "do", "da", "dos", "das", "e", "o", "a"];
+  return base.split(" ").map((palavra, i) => {
+    const limpa = limpo(palavra);
+    if (i > 0 && minusculas.includes(limpa)) return limpa;
+    if (palavra.length > 1 && palavra === palavra.toUpperCase())
+      return palavra;
+    return palavra.charAt(0).toUpperCase() + palavra.slice(1);
+  }).join(" ");
+}
+function chaveTitulo(nome) {
+  return limpo(nome).replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+function mesmoTitulo(a, b) {
+  if (a === b) return true;
+  const ta = a.split(" "), tb = b.split(" ");
+  const menor = ta.length <= tb.length ? ta : tb;
+  const maior = ta.length <= tb.length ? tb : ta;
+  return menor.length >= 2 &&
+    menor.every((t) => maior.includes(t));
+}
+async function inventarioConjuntoDados(docs, nivel) {
+  let daCasa = null, falhaCasa = null;
+  try { daCasa = await buscarInventarioCasa(nivel); }
+  catch (erro) { falhaCasa = erro.message; }
+  const juntos = [];
+  const entrar = (doc, origem) => {
+    const nome = nomeBonito(doc.titulo);
+    const chave = chaveTitulo(nome);
+    const atual = juntos.find((d) => mesmoTitulo(d.chave, chave));
+    if (atual) {
+      if (!atual.origens.includes(origem)) atual.origens.push(origem);
+      atual.livro = atual.livro || ehLivroConjunto(doc);
+      if (nome.length < atual.nome.length) {
+        atual.nome = nome;
+        atual.chave = chave;
+      }
+    } else {
+      juntos.push({
+        nome, chave, origens: [origem],
+        livro: ehLivroConjunto(doc),
+      });
+    }
+  };
+  if (daCasa) for (const doc of daCasa) entrar(doc, "Casa");
+  for (const doc of docs) entrar(doc, "Ônix");
+  return {
+    todos: juntos,
+    livros: juntos.filter((d) => d.livro),
+    casaRespondeu: !!daCasa,
+    falhaCasa,
+  };
+}
+const NUMERO_EXTENSO = ["Nenhum", "Um", "Dois", "Três", "Quatro",
+  "Cinco", "Seis", "Sete", "Oito", "Nove", "Dez"];
+function numeroFalado(n) {
+  return NUMERO_EXTENSO[n] || String(n);
+}
+function listarNomes(lista) {
+  const nomes = lista.map((d) => d.nome);
+  if (nomes.length <= 1) return nomes.join("");
+  return nomes.slice(0, -1).join(", ") + " e " +
+    nomes[nomes.length - 1];
+}
+async function responderContagemDeterministica(
+  armario, pergunta, nivel) {
+  const docs = await armario.documentosPorNivel(nivel);
+  const querLivros = /livro/.test(limpo(pergunta));
+  const inv = await inventarioConjuntoDados(docs, nivel);
+  const escolhidos = querLivros ? inv.livros : inv.todos;
+  const locais = querLivros ? docs.filter(ehLivro) : docs;
+  const rotulo = querLivros
+    ? (escolhidos.length === 1 ? "livro" : "livros")
+    : (escolhidos.length === 1 ? "documento" : "documentos");
+  let resposta;
+  if (inv.casaRespondeu) {
+    resposta = numeroFalado(escolhidos.length) + " " + rotulo +
+      ", pai" + (escolhidos.length
+        ? ": " + listarNomes(escolhidos) + "."
+        : " nos dois armários.");
+  } else {
+    resposta = numeroFalado(escolhidos.length) + " " + rotulo +
+      " aqui no meu armário, pai" + (escolhidos.length
+        ? ": " + listarNomes(escolhidos) + "."
+        : ".") +
+      " O outro armário não respondeu agora" +
+      (inv.falhaCasa ? " (" + inv.falhaCasa + ")" : "") +
+      ", então essa conta é só daqui, sem inventar o resto.";
+  }
+  return {
+    resposta,
+    cerebro_ligado: false,
+    origem_resposta: inv.casaRespondeu
+      ? "inventario_conjunto" : "inventario_local",
+    pedacos_usados: 0,
+    documentos_usados: escolhidos.map((d) => d.nome),
+    total_armario_onix: locais.length,
+    total_conjunto: escolhidos.length,
+    inventario: {
+      total_documentos: inv.todos.length,
+      total_livros: inv.livros.length,
+      casa_respondeu: inv.casaRespondeu,
+      livros: inv.livros.map((d) => ({
+        nome: d.nome, origens: d.origens,
+      })),
+      documentos: inv.todos.map((d) => ({
+        nome: d.nome, origens: d.origens, livro: d.livro,
+      })),
+    },
+  };
+}
+async function responderChatDeterministico(
+  armario, pergunta, nivel = "so_pai", historicoPassado) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (!texto || SEGREDO.test(texto) || !ehContagem(texto))
+    return responderChatComHistorico(
+      armario, pergunta, nivel, historicoPassado);
+  const resultado = await responderContagemDeterministica(
+    armario, texto, nivel);
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: texto, resposta: resultado.resposta, nivel,
+      origem: resultado.origem_resposta,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+module.exports = { responderChat: responderChatDeterministico };
