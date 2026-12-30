@@ -43,12 +43,21 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 </head>
 <body>
 <h1>🖤 Casa do Ônix</h1>
+<section class="grupo" id="entrada">
+<h2>🔑 Diamante Black</h2>
+<p>Digite sua chave para entrar. Ela fica só neste aparelho.</p>
+<input id="entrada-chave" type="password" placeholder="Chave do Diamante Black" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrar()">
+<button onclick="entrar()">Entrar</button>
+<p id="recado-entrada"></p>
+</section>
+<div id="painel" style="display:none">
 <section class="grupo">
 <h2>🔑 Chave</h2>
 <input id="chave" type="password" placeholder="Chave da casa do Ônix">
 <button onclick="salvarChave()">Salvar chave</button>
 <p id="recado-chave"></p>
 <button class="discreto" onclick="apagarChave()">Apagar chave salva</button>
+<button class="discreto" onclick="sair()">Sair</button>
 </section>
 <section class="grupo">
 <h2>📊 Memória</h2>
@@ -102,6 +111,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <h2>📋 Resultado</h2>
 <pre id="saida">Pronto.</pre>
 </section>
+</div>
 <script>
 const saida=document.getElementById('saida');
 const campoChave=document.getElementById('chave');
@@ -476,6 +486,70 @@ async function enviarChat(){
     resposta.textContent='Falha honesta: '+mensagemSimplesChat(erro);
   }
 }
+</script>
+<script>
+// Entrada com chave 2026-12-30 (pedido do pai, igual a
+// Turquesa): painel escondido ate a chave conferir no
+// servidor (/entrar). Chave salva valida entra direto;
+// salva que nao vale mais volta pra entrada sem apagar
+// o resto. Sair/Apagar chave volta pra entrada.
+function mostrarPainel(){
+  document.getElementById('entrada').style.display='none';
+  document.getElementById('painel').style.display='block';
+}
+function mostrarEntrada(recado){
+  document.getElementById('painel').style.display='none';
+  document.getElementById('entrada').style.display='block';
+  if(recado)document.getElementById('recado-entrada').textContent=recado;
+}
+async function conferirChave(chave){
+  const r=await fetch('/entrar',{method:'POST',headers:{
+    'content-type':'application/json','x-onix-key':chave},
+    body:JSON.stringify({})});
+  const d=await r.json().catch(()=>({}));
+  return {ok:r.ok,erro:d.erro||''};
+}
+async function entrar(){
+  const campo=document.getElementById('entrada-chave');
+  const recado=document.getElementById('recado-entrada');
+  const chave=campo.value.trim();
+  if(!chave){recado.textContent='Digite a chave primeiro';return;}
+  recado.textContent='Conferindo...';
+  try{
+    const resultado=await conferirChave(chave);
+    if(!resultado.ok){
+      recado.textContent=resultado.erro||'Chave não confere';
+      return;
+    }
+    localStorage.setItem('chave-casa-onix',chave);
+    campoChave.value=chave;
+    recadoChave.textContent='Chave salva neste aparelho';
+    campo.value='';
+    recado.textContent='';
+    mostrarPainel();
+    verMemoria();
+  }catch(erro){
+    recado.textContent='A casa tá acordando, pai. Espera um pouco e tenta de novo.';
+  }
+}
+function sair(){
+  localStorage.removeItem('chave-casa-onix');
+  campoChave.value='';
+  recadoChave.textContent='Chave apagada deste aparelho';
+  mostrarEntrada('');
+}
+function apagarChave(){sair();}
+(async function entradaAutomatica(){
+  const salva=localStorage.getItem('chave-casa-onix');
+  if(!salva)return;
+  try{
+    const resultado=await conferirChave(salva);
+    if(resultado.ok){mostrarPainel();verMemoria();}
+    else mostrarEntrada('A chave salva não vale mais. Digite a chave pra entrar.');
+  }catch(erro){
+    mostrarEntrada('A casa tá acordando, pai. Espera um pouco e tenta de novo.');
+  }
+})();
 </script>
 </body>
 </html>

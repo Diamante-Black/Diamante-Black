@@ -479,3 +479,32 @@ So visual/texto, nenhuma funcao muda:
   curto e a ausencia do limite longo na tela.
 Prova local testes/teste-tela-grupos.js 17/17 e todas as
 19 suites antigas verdes. Sem variavel nova.
+
+## Entrada com chave (2026-12-30, pedido do pai)
+
+Igual a Turquesa: a tela abre no cartao de entrada
+("Diamante Black", texto curto, campo de senha, Entrar)
+e o painel de grupos neon fica escondido ate entrar.
+- Porta nova POST /entrar: confere a chave no servidor
+  contra as variaveis que ja existem no Render
+  (ONIX_ADMIN_KEY e DIAMANTE_BLACK_KEY, a chave do
+  Diamante Black que o pai usa), comparacao segura com
+  hash + timingSafeEqual, responde so ok/erro simples,
+  sem devolver segredo. Sem chave configurada: erro
+  honesto simples. Sem variavel nova obrigatoria.
+- A chave do Diamante Black tambem vale nas portas do
+  painel (ehAdmin aceita as duas variaveis), pra ele
+  entrar e usar tudo com a mesma chave.
+- Entrou: painel inteiro como estava, chave salva no
+  aparelho (localStorage) pra nao digitar toda vez.
+  Salva valida entra direto conferindo no servidor;
+  salva que nao vale mais volta pra entrada sem apagar
+  o resto. Botao discreto Sair (e Apagar chave salva)
+  volta pra entrada.
+- /memoria continua aberto so numeros, health aberto,
+  outras portas 401 sem chave. Nenhum id/funcao quebrou.
+- Assercao ajustada: teste-tela-grupos conta 9 grupos
+  (entrada + 8 ferramentas).
+Prova local testes/teste-entrada-chave.js 15/15 com
+chave de teste inventada so no teste, e todas as
+suites antigas verdes.

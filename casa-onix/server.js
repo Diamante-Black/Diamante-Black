@@ -11,13 +11,26 @@ const { ICONES_PWA } = require("./lib/icones-pwa");
 const armario = new Armario();
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
 
-function chaveConfere(req, nomeVariavel) {
-  const esperada = process.env[nomeVariavel];
-  if (!esperada) return false;
-  const recebida = req.headers["x-onix-key"] || "";
-  return recebida.length === esperada.length && recebida === esperada;
+// Entrada com chave 2026-12-30 (pedido do pai, igual a
+// Turquesa): comparacao segura (hash + timingSafeEqual,
+// sem vazar tamanho) contra as variaveis que ja existem
+// no Render. O pai usa a chave do Diamante Black, entao
+// DIAMANTE_BLACK_KEY tambem vale como chave do painel,
+// alem da ONIX_ADMIN_KEY. Valor de chave nunca entra em
+// codigo, log ou resposta; sem variavel nova obrigatoria.
+const crypto = require("crypto");
+function valorConfere(recebida, esperada) {
+  if (!esperada || !recebida) return false;
+  const a = crypto.createHash("sha256").update(String(recebida)).digest();
+  const b = crypto.createHash("sha256").update(String(esperada)).digest();
+  return crypto.timingSafeEqual(a, b);
 }
-const ehAdmin = (req) => chaveConfere(req, "ONIX_ADMIN_KEY");
+function chaveConfere(req, nomeVariavel) {
+  return valorConfere(req.headers["x-onix-key"] || "",
+    process.env[nomeVariavel]);
+}
+const ehAdmin = (req) => chaveConfere(req, "ONIX_ADMIN_KEY") ||
+  chaveConfere(req, "DIAMANTE_BLACK_KEY");
 const ehLigacao = (req) => chaveConfere(req, "LIGACAO_TURQUESA_KEY");
 
 // Ajuste Turquesa 2026-12-30: nivel vem do corpo, da query ou do
@@ -193,6 +206,25 @@ const servidor = http.createServer(async (req, res) => {
       if (!ehAdmin(req) && !ehLigacao(req))
         return responder(res, 401, { erro: "sem chave" });
       return responder(res, 200, await armario.estado());
+    }
+    // Entrada com chave 2026-12-30: confere a chave digitada
+    // (cabecalho x-onix-key ou corpo {chave}) contra as
+    // variaveis existentes e responde so ok/erro simples,
+    // sem devolver segredo nenhum.
+    if (req.method === "POST" && url.pathname === "/entrar") {
+      if (!process.env.ONIX_ADMIN_KEY && !process.env.DIAMANTE_BLACK_KEY)
+        return responder(res, 503,
+          { erro: "chave ainda não configurada nesta casa" });
+      let recebida = req.headers["x-onix-key"] || "";
+      if (!recebida) {
+        const corpo = await lerCorpo(req).catch(() => ({}));
+        recebida = corpo.chave || "";
+      }
+      const confere = valorConfere(recebida, process.env.ONIX_ADMIN_KEY) ||
+        valorConfere(recebida, process.env.DIAMANTE_BLACK_KEY);
+      if (!confere)
+        return responder(res, 401, { erro: "chave não confere" });
+      return responder(res, 200, { ok: true });
     }
     // Marcador de memoria: aberto sem chave, so numeros, sem
     // titulos (decisao do pai). Ultimos so com chave admin.

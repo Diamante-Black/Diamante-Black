@@ -31,7 +31,9 @@ servidor.listen(0, async () => {
     !tela.includes("Histórico ligado: ele lembra"));
 
   const grupos = (tela.match(/class="grupo"/g) || []).length;
-  confere("cada ferramenta no seu grupo (8 grupos)", grupos === 8);
+  // Entrada com chave 2026-12-30: o cartao de entrada e o
+  // 9o grupo neon; as 8 ferramentas continuam as mesmas.
+  confere("cada ferramenta no seu grupo (9 grupos com a entrada)", grupos === 9);
   confere("borda neon azul ao redor dos grupos",
     tela.includes(".grupo{border:1px solid #00cfff") &&
     tela.includes("box-shadow:0 0 10px rgba(0,207,255"));
