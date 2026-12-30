@@ -630,3 +630,30 @@ parear, so acrescentando:
   numero duro no codigo).
 Prova testes/teste-whatsapp.js 26/26 com motor falso e
 todas as suites antigas verdes.
+
+## Abas de verdade + terminal WhatsApp (2026-12-30)
+
+Ordem do pai, so acrescentando, nenhuma funcao/id/porta
+apagada (10 grupos continuam os mesmos):
+- Barra de abas limpa neon no topo do painel, depois da
+  entrada com chave: Chat, Alimentar, Arquivo, Buscar,
+  Memoria, Historico, WhatsApp, Chave. Tocar mostra so
+  aquela gaveta, aba ativa marcada neon, abre no Chat.
+  Marcador de memoria continua sempre visivel e
+  atualizando; Resultado aparece nas abas Alimentar,
+  Buscar, Arquivo e Memoria.
+- Aba WhatsApp imitando o BotMaster da Esmeralda, sem
+  copiar numero de print: terminal de logs com hora em
+  portugues simples (gerando QR, esperando escanear,
+  conectado, caiu/reconectando, mensagem do dono
+  recebida/respondida, erro simples), botao Limpar,
+  atualiza sozinho, so atras da chave admin. Log nunca
+  guarda conteudo de mensagem, numero inteiro, QR,
+  sessao nem segredo; teto das ultimas 100 linhas em
+  memoria, sem encher o Mongo.
+- Pairing Code como alternativa ao QR: codigo mostrado
+  so admin, expira em 3 minutos, digita no outro celular
+  em Aparelhos conectados. Cartoes simples: estado,
+  tempo online desde a ultima conexao e reconexoes.
+Provas testes/teste-abas.js 38/38 e teste-whatsapp.js
+33/33, todas as suites antigas verdes.

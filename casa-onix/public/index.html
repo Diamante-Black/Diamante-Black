@@ -39,6 +39,13 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 #chat-fontes a{color:#9fc8ff;word-break:break-all}
 .grupo{border:1px solid #00cfff;border-radius:16px;padding:14px;margin:14px 0;background:#070d1d;box-shadow:0 0 10px rgba(0,207,255,.55),inset 0 0 8px rgba(0,207,255,.18)}
 .grupo h2{font-size:17px;margin:0 0 6px}
+#abas{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#abas button{width:auto;flex:1 1 22%;margin:0;padding:10px 4px;font-size:14px;background:#070d1d;color:#b9b9c7;border:1px solid #00cfff}
+#abas button.ativa{background:#00cfff;color:#02131c;box-shadow:0 0 12px rgba(0,207,255,.8)}
+.cartoes{display:flex;gap:6px;flex-wrap:wrap}
+.cartoes div{flex:1 1 30%;border:1px solid #00cfff;border-radius:12px;padding:8px;text-align:center;font-size:14px}
+#whats-logs{max-height:220px;overflow:auto;font-size:13px;text-align:left}
+#whats-pairing{font-size:28px;letter-spacing:3px;text-align:center;color:#9fe8b1}
 </style>
 </head>
 <body>
@@ -51,7 +58,17 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <p id="recado-entrada"></p>
 </section>
 <div id="painel" style="display:none">
-<section class="grupo">
+<nav id="abas">
+<button data-aba="chat" onclick="trocarAba('chat')">💬 Chat</button>
+<button data-aba="alimentar" onclick="trocarAba('alimentar')">✍️ Alimentar</button>
+<button data-aba="arquivo" onclick="trocarAba('arquivo')">📂 Arquivo</button>
+<button data-aba="buscar" onclick="trocarAba('buscar')">🔎 Buscar</button>
+<button data-aba="memoria" onclick="trocarAba('memoria')">📊 Memória</button>
+<button data-aba="historico" onclick="trocarAba('historico')">🕘 Histórico</button>
+<button data-aba="whatsapp" onclick="trocarAba('whatsapp')">📲 WhatsApp</button>
+<button data-aba="chave" onclick="trocarAba('chave')">🔑 Chave</button>
+</nav>
+<section class="grupo" data-abas="chave">
 <h2>🔑 Chave</h2>
 <input id="chave" type="password" placeholder="Chave da casa do Ônix">
 <button onclick="salvarChave()">Salvar chave</button>
@@ -59,25 +76,25 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button class="discreto" onclick="apagarChave()">Apagar chave salva</button>
 <button class="discreto" onclick="sair()">Sair</button>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="sempre memoria">
 <h2>📊 Memória</h2>
 <div id="memoria-marcador" style="font-size:14px">
 <progress id="memoria-barra" max="100" value="0" style="width:100%;height:8px;display:block"></progress>
 <span id="memoria-texto">📊 contando a memória…</span>
 </div>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="alimentar">
 <h2>✍️ Alimentar texto</h2>
 <input id="titulo" placeholder="Título do conteúdo">
 <textarea id="texto" rows="6" placeholder="Texto para alimentar"></textarea>
 <button onclick="alimentar()">Alimentar</button>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="buscar">
 <h2>🔎 Buscar</h2>
 <input id="pergunta" placeholder="Pergunta para buscar no armário">
 <button onclick="buscar()">Buscar</button>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="arquivo">
 <h2>📂 Enviar arquivo</h2>
 <p>📂 PDF TXT ZIP vídeos até 5 minutos, imagens só</p>
 <input id="arquivo-titulo" placeholder="Título do arquivo (opcional)">
@@ -88,7 +105,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
 <img id="ultima-imagem" alt="Última imagem guardada no armário">
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="chat">
 <h2>💬 Chat — converse com Diamante Black</h2>
 <textarea id="chat-pergunta" rows="3" placeholder="Pergunta pro Diamante Black"></textarea>
 <label for="chat-foto">📸 Foto ou vídeo pra ele ver</label>
@@ -102,12 +119,12 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <img id="chat-imagem" alt="Imagem guardada no armário">
 <video id="chat-video" controls playsinline style="width:100%;border-radius:12px;margin:8px 0;display:none"></video>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="historico">
 <h2>🕘 Histórico</h2>
 <p id="chat-historico-recado">Últimas 20 trocas.</p>
 <button class="discreto" onclick="limparHistorico()">Limpar histórico</button>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="whatsapp">
 <h2>📲 WhatsApp — Diamante Black</h2>
 <p>Usa o número do outro celular. Risco de bloqueio do WhatsApp existe.</p>
 <input id="whats-numero-bot" inputmode="tel" placeholder="Número do bot (outro celular)">
@@ -117,9 +134,18 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <p id="whats-status">⚪ desconectado</p>
 <p id="whats-aviso"></p>
 <img id="whats-qr" alt="QR code pra parear" style="width:260px;max-width:100%;border-radius:12px;display:none">
+<button onclick="gerarPairingWhats()">Pairing code</button>
+<p id="whats-pairing"></p>
+<div class="cartoes">
+<div id="whats-cartao-estado">⚪ desconectado</div>
+<div id="whats-cartao-tempo">online há 0s</div>
+<div id="whats-cartao-reconexoes">reconexões: 0</div>
+</div>
+<pre id="whats-logs"></pre>
+<button class="discreto" onclick="limparLogsWhats()">Limpar logs</button>
 <button class="discreto" onclick="desparearWhats()">Desparear</button>
 </section>
-<section class="grupo">
+<section class="grupo" data-abas="alimentar buscar arquivo memoria">
 <h2>📋 Resultado</h2>
 <pre id="saida">Pronto.</pre>
 </section>
@@ -518,9 +544,21 @@ async function enviarChat(){
 // servidor (/entrar). Chave salva valida entra direto;
 // salva que nao vale mais volta pra entrada sem apagar
 // o resto. Sair/Apagar chave volta pra entrada.
+let abaAtual='chat';
+function trocarAba(nome){
+  abaAtual=nome;
+  document.querySelectorAll('#abas button').forEach(b=>
+    b.classList.toggle('ativa',b.dataset.aba===nome));
+  document.querySelectorAll('#painel section[data-abas]').forEach(sec=>{
+    const abas=sec.dataset.abas.split(' ');
+    sec.style.display=(abas.includes('sempre')||abas.includes(nome))?'block':'none';
+  });
+  if(nome==='whatsapp')verWhats();
+}
 function mostrarPainel(){
   document.getElementById('entrada').style.display='none';
   document.getElementById('painel').style.display='block';
+  trocarAba('chat');
   if(typeof verWhats==='function')verWhats();
 }
 function mostrarEntrada(recado){
@@ -732,11 +770,21 @@ function mostrarWhats(d){
     conectado:'🟢 conectado'};
   status.textContent=textos[d.estado]||d.estado;
   document.getElementById('whats-aviso').textContent=d.aviso||'';
+  document.getElementById('whats-cartao-estado').textContent=textos[d.estado]||d.estado;
+  const seg=d.tempo_online_seg||0;
+  document.getElementById('whats-cartao-tempo').textContent=
+    'online há '+(seg>=3600?Math.floor(seg/3600)+'h':seg>=60?Math.floor(seg/60)+'min':seg+'s');
+  document.getElementById('whats-cartao-reconexoes').textContent=
+    'reconexões: '+(d.reconexoes||0);
+  document.getElementById('whats-pairing').textContent=d.pairing_codigo||'';
+  const logs=document.getElementById('whats-logs');
+  logs.textContent=(d.logs||[]).join('\n');
+  logs.scrollTop=logs.scrollHeight;
   if(d.qr_imagem){img.src=d.qr_imagem;img.style.display='block';}
   else{img.removeAttribute('src');img.style.display='none';}
-  if(d.estado==='esperando'&&!whatsRelogio)
+  if((d.estado==='esperando'||abaAtual==='whatsapp')&&!whatsRelogio)
     whatsRelogio=setInterval(verWhats,4000);
-  if(d.estado!=='esperando'&&whatsRelogio){
+  if(d.estado!=='esperando'&&abaAtual!=='whatsapp'&&whatsRelogio){
     clearInterval(whatsRelogio);whatsRelogio=null;
   }
 }
@@ -768,6 +816,15 @@ async function gerarQrWhats(){
   status.textContent='Gerando o QR code...';
   try{mostrarWhats(await chamarWhats('/whatsapp/qr',{}));}
   catch(erro){status.textContent='Falha honesta: '+erro.message;}
+}
+async function gerarPairingWhats(){
+  const status=document.getElementById('whats-status');
+  status.textContent='Gerando o pairing code...';
+  try{mostrarWhats(await chamarWhats('/whatsapp/pairing',{}));}
+  catch(erro){status.textContent='Falha honesta: '+erro.message;}
+}
+async function limparLogsWhats(){
+  try{await chamarWhats('/whatsapp/logs/limpar',{});verWhats();}catch(erro){}
 }
 async function desparearWhats(){
   const status=document.getElementById('whats-status');

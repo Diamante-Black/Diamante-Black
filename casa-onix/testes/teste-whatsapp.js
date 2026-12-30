@@ -154,6 +154,37 @@ servidor.listen(0, async () => {
     JSON.stringify(versaoNova) === "[2,3000,1]" &&
     JSON.stringify(versaoReserva) === "[2,3000,1]");
 
+
+  const pairingSemChave = await post("/whatsapp/pairing", {});
+  const logsSemChave = await post("/whatsapp/logs/limpar", {});
+  confere("pairing e limpar logs sem chave: 401",
+    pairingSemChave.status === 401 && logsSemChave.status === 401);
+  const pairing = await post("/whatsapp/pairing", {}, chave)
+    .then((r) => r.json());
+  confere("pairing code aparece so admin, com prazo",
+    /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(pairing.pairing_codigo || ""));
+  const statusLogs = await fetch(base + "/whatsapp/status",
+    { headers: chave }).then((r) => r.json());
+  const logsTexto = (statusLogs.logs || []).join("\n");
+  confere("terminal de logs com hora, portugues simples",
+    /\d{2}:\d{2}:\d{2} /.test(logsTexto) &&
+    logsTexto.includes("mensagem do dono recebida"));
+  confere("log sem conteudo, numero inteiro nem segredo",
+    !logsTexto.includes("quem e teu criador") &&
+    !logsTexto.includes(DONO) && !logsTexto.includes(BOT) &&
+    !logsTexto.includes("creds") &&
+    !logsTexto.includes(pairing.pairing_codigo));
+  confere("cartoes: tempo online e reconexoes no status",
+    typeof statusLogs.tempo_online_seg === "number" &&
+    typeof statusLogs.reconexoes === "number");
+  for (let i = 0; i < 130; i++) whatsapp.registrar("linha " + i);
+  confere("teto de 100 linhas de log", whatsapp.logs.length === 100);
+  await post("/whatsapp/logs/limpar", {}, chave);
+  const limpo = await fetch(base + "/whatsapp/status",
+    { headers: chave }).then((r) => r.json());
+  confere("botao limpar zera o terminal",
+    (limpo.logs || []).length === 0);
+
   await whatsapp.gravarSessao("creds", "sessao-de-teste");
   const despareado = await post("/whatsapp/desparear", {}, chave)
     .then((r) => r.json());

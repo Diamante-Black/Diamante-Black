@@ -421,6 +421,14 @@ const servidor = http.createServer(async (req, res) => {
         return responder(res, resultado.erro ? 400 : 200, resultado);
       }
       if (req.method === "POST" &&
+          url.pathname === "/whatsapp/pairing") {
+        const resultado = await whatsapp.gerarPairing();
+        return responder(res, resultado.erro ? 400 : 200, resultado);
+      }
+      if (req.method === "POST" &&
+          url.pathname === "/whatsapp/logs/limpar")
+        return responder(res, 200, whatsapp.limparLogs());
+      if (req.method === "POST" &&
           url.pathname === "/whatsapp/desparear")
         return responder(res, 200, await whatsapp.desparear());
       return responder(res, 404, { erro: "porta nao existe" });

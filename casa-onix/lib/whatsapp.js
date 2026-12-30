@@ -90,8 +90,25 @@ class WhatsAppDiamante {
     this.aviso = "";
     this.quedas408 = 0;
     this.lidMapa = {};
+    // Terminal de logs estilo BotMaster (ordem do pai):
+    // ultimas 100 linhas com hora, portugues simples, so
+    // atras da chave. Nunca conteudo de mensagem, numero
+    // inteiro, QR, sessao nem segredo.
+    this.logs = [];
+    this.conectadoDesde = null;
+    this.reconexoes = 0;
+    this.pairingCodigo = null;
+    this.pairingExpiraEm = null;
     this.sessaoLocal = new Map();
   }
+  registrar(texto) {
+    const hora = new Date().toLocaleTimeString("pt-BR",
+      { timeZone: "America/Bahia", hour12: false });
+    this.logs.push(hora + " " + texto);
+    if (this.logs.length > 100)
+      this.logs = this.logs.slice(-100);
+  }
+  limparLogs() { this.logs = []; return { ok: true, logs: [] }; }
   colConfig() {
     return this.armario.db
       ? this.armario.col("whatsapp_config") : null;
@@ -137,6 +154,15 @@ class WhatsAppDiamante {
       qr_imagem: qrImagem,
       contagem: { ...this.contagem },
       aviso: this.aviso || "",
+      logs: [...this.logs],
+      conectado_desde: this.conectadoDesde,
+      tempo_online_seg: this.conectadoDesde
+        ? Math.floor((Date.now() - this.conectadoDesde) / 1000)
+        : 0,
+      reconexoes: this.reconexoes,
+      pairing_codigo: this.pairingExpiraEm &&
+        Date.now() < this.pairingExpiraEm
+        ? this.pairingCodigo : null,
     };
   }
   // Sessao no Mongo: creds e chaves como texto JSON com
@@ -204,6 +230,7 @@ class WhatsAppDiamante {
       return { erro: "já está conectado; despareia pra parear de novo" };
     if (this.ligando && this.estado === "esperando")
       return this.status();
+    this.registrar("gerando QR code pra parear");
     await this.ligar();
     // Espera o QR chegar (ou conectar direto da sessao).
     for (let i = 0; i < 40 && this.estado !== "conectado" &&
@@ -278,12 +305,16 @@ class WhatsAppDiamante {
       sock.ev.on("creds.update", saveCreds);
       sock.ev.on("connection.update", (u) => {
         if (u.qr) {
+          this.registrar("QR na tela, esperando escanear");
           this.qrTexto = u.qr;
           this.qrEm = Date.now();
           this.estado = "esperando";
         }
         if (u.connection === "open") {
           this.estado = "conectado";
+          this.conectadoDesde = Date.now();
+          this.pairingCodigo = null;
+          this.registrar("conectado no WhatsApp");
           this.aviso = "";
           this.quedas408 = 0;
           this.qrTexto = null;
@@ -303,6 +334,8 @@ class WhatsAppDiamante {
             // Despareio de verdade: limpa credenciais e o
             // painel mostra desconectado; pai gera QR novo.
             this.estado = "desconectado";
+            this.conectadoDesde = null;
+            this.registrar("sessão encerrada pelo WhatsApp, credenciais limpas");
             this.aviso = "sessão encerrada pelo WhatsApp; gera um QR novo";
             this.apagarSessao().catch(() => {});
           } else if (decisao === "reconectar") {
@@ -310,6 +343,8 @@ class WhatsAppDiamante {
             // reinicio normal, reconecta sozinho com a
             // sessao guardada, sem QR novo.
             this.estado = "esperando";
+            this.reconexoes++;
+            this.registrar("caiu, reconectando sozinho");
             setTimeout(() => this.ligar().catch(() => {}), 3000);
           } else if (decisao === "aviso408") {
             this.quedas408++;
@@ -342,6 +377,39 @@ class WhatsAppDiamante {
     const creds = await this.lerSessao("creds").catch(() => null);
     if (creds) this.ligar().catch(() => {});
   }
+  // Pairing Code: alternativa ao QR, codigo so admin e
+  // com prazo curto. O pai digita no outro celular em
+  // Aparelhos conectados > Conectar com numero de telefone.
+  async gerarPairing() {
+    const config = await this.lerConfig();
+    if (!numeroValido(config.numero_bot) ||
+        !numeroValido(config.numero_dono))
+      return { erro: "salva o número do bot e o do dono primeiro" };
+    if (this.estado === "conectado")
+      return { erro: "já está conectado; despareia pra parear de novo" };
+    this.registrar("gerando pairing code");
+    if (this.motorFalso) {
+      this.pairingCodigo = "ABCD-1234";
+      this.pairingExpiraEm = Date.now() + 180000;
+      this.estado = "esperando";
+      return this.status();
+    }
+    await this.ligar();
+    for (let i = 0; i < 40 && !this.sock; i++)
+      await new Promise((r) => setTimeout(r, 500));
+    if (!this.sock || !this.sock.requestPairingCode)
+      return { erro: "pairing code demorou; tenta de novo" };
+    const codigo = await this.sock
+      .requestPairingCode(config.numero_bot).catch(() => null);
+    if (!codigo) {
+      this.registrar("erro simples: pairing code nao veio");
+      return { erro: "pairing code não veio; tenta o QR code" };
+    }
+    this.pairingCodigo = codigo.replace(/(.{4})(?=.)/g, "$1-");
+    this.pairingExpiraEm = Date.now() + 180000;
+    this.registrar("pairing code na tela, esperando digitar");
+    return this.status();
+  }
   async desparear() {
     try {
       if (this.sock && this.sock.logout) await this.sock.logout();
@@ -353,6 +421,9 @@ class WhatsAppDiamante {
     this.ligando = false;
     this.qrTexto = null;
     this.estado = "desconectado";
+    this.conectadoDesde = null;
+    this.pairingCodigo = null;
+    this.registrar("despareado pelo painel");
     await this.apagarSessao();
     return { ok: true, estado: this.estado };
   }
@@ -414,11 +485,15 @@ class WhatsAppDiamante {
       if (ehGrupo) { this.contagem.grupo++; continue; }
       if (!quem.ehDono) { this.contagem.comum++; continue; }
       this.contagem.dono++;
+      this.registrar("mensagem do dono recebida");
       const texto = this.textoDaMensagem(msg).trim();
       if (!texto || !this.sock) continue;
       const resultado = await this.responder(texto, "so_pai");
       const resposta = resultado && resultado.resposta;
-      if (resposta) await this.enviarTexto(remetente, resposta);
+      if (resposta) {
+        await this.enviarTexto(remetente, resposta);
+        this.registrar("resposta enviada pro dono");
+      }
     }
   }
 }
