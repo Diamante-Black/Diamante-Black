@@ -183,10 +183,10 @@ servidor.listen(0, async () => {
     remoteJid: "777666@lid", fromMe: false },
     message: { conversation: "quem sou eu" } }] });
   const logsChegada = whatsapp.logs.slice(logsAntes).join("\n");
-  confere("toda chegada loga: comum, grupo, propria, LID sem par",
+  confere("toda chegada loga: comum, grupo, dono pelo outro aparelho, LID sem par",
     logsChegada.includes("privado de comum (texto)") &&
     logsChegada.includes("grupo do comum (texto)") &&
-    logsChegada.includes("privado propria (texto)") &&
+    logsChegada.includes("texto do dono pelo outro aparelho") &&
     logsChegada.includes("via LID sem par") &&
     !logsChegada.includes(COMUM) &&
     !logsChegada.includes("oi de novo"));

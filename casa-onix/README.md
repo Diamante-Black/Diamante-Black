@@ -710,3 +710,24 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
 - Cerebro falhou/demorou/falou de armario: fallback minimo
   honesto ("Sou eu, pai" / "Ta ai, pai"), sem titulo
   cortado nem nivel interno. Grupo continua desligado.
+
+## Historico pedido + casca de banana (2026-12-30)
+- Prova real: pai pediu no WhatsApp "Mim manda oq vc tem
+  no seu historico ai !" e nao veio resposta, com a casa
+  reiniciando no deploy (online ha 37s no print).
+- Pedido de historico do jeito dele tem caminho proprio,
+  sem depender do cerebro: resumo curto das ultimas
+  trocas guardadas (quantas tem, assuntos), so no nivel
+  so-pai/privado do dono, sem numero nem texto cru
+  gigante. Vazio: honesto.
+- Texto do dono no privado nunca cai em "propria/
+  protocolo ignorada": so eco da nossa propria resposta
+  (id enviado por nos) e protocolo/sem texto sao
+  ignorados sem loop, com motivo no log. Texto do pai
+  pelo outro aparelho responde.
+- Mensagem que chega na sincronizacao pos-reinicio
+  (messaging-history.set/append) recente (10 min)
+  responde pelo mesmo caminho; antiga nao vira flood.
+- Contexto de canal agora chega de verdade no cerebro
+  (server repassa o contexto pro caminho rapido).
+- Grupo continua sem resposta nesta fase.

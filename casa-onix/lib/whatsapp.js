@@ -146,6 +146,28 @@ class WhatsAppDiamante {
     // conteudo e sem numero inteiro; id repetido (append
     // duplicado) nao responde duas vezes.
     this.idsVistos = new Set();
+    // Casca de banana 2026-12-30: texto do dono nunca cai
+    // em "propria ignorada". Pra nao entrar em loop com a
+    // propria resposta, guardamos os ids que nos mesmos
+    // enviamos (e o ultimo texto enviado): so isso e
+    // protocolo de verdade sao ignorados sem loop.
+    this.idsEnviados = new Set();
+    this.ultimaRespostaTexto = "";
+    this.ultimaRespostaTextoEm = 0;
+  }
+  marcarEnviada(resultadoEnvio, texto) {
+    const id = resultadoEnvio && resultadoEnvio.key &&
+      resultadoEnvio.key.id;
+    if (id) {
+      this.idsEnviados.add(id);
+      if (this.idsEnviados.size > 200)
+        this.idsEnviados =
+          new Set([...this.idsEnviados].slice(-100));
+    }
+    if (texto) {
+      this.ultimaRespostaTexto = String(texto);
+      this.ultimaRespostaTextoEm = Date.now();
+    }
   }
   registrar(texto) {
     const hora = new Date().toLocaleTimeString("pt-BR",
@@ -411,6 +433,23 @@ class WhatsAppDiamante {
       sock.ev.on("messages.upsert", (evento) => {
         this.receber(evento).catch(() => {});
       });
+      // Mensagem que chegou enquanto a casa reiniciava
+      // (deploy) pode vir na sincronizacao de historico,
+      // nao no upsert: prova do pai 2026-12-30, online ha
+      // 37s e a mensagem dele sem resposta. So as recentes
+      // (10 min) entram, pelo mesmo caminho com log; velha
+      // nao vira flood de resposta atrasada.
+      if (sock.ev.on) sock.ev.on("messaging-history.set",
+        (sync) => {
+          const recentes = ((sync && sync.messages) || [])
+            .filter((m) => this.mensagemRecente(m));
+          if (recentes.length) {
+            this.registrar("sincronizacao pos-reinicio: " +
+              recentes.length + " mensagem(ns) recente(s)");
+            this.receber({ type: "append",
+              messages: recentes }).catch(() => {});
+          }
+        });
     } catch (erro) {
       this.ligando = false;
       this.estado = "desconectado";
@@ -561,7 +600,9 @@ class WhatsAppDiamante {
     const falta = this.esperaSequenciaRestante();
     if (falta > 0 && this.esperaMs === null)
       await new Promise((r) => setTimeout(r, falta));
-    await this.sock.sendMessage(para, { text: texto });
+    const enviada = await this.sock
+      .sendMessage(para, { text: texto });
+    this.marcarEnviada(enviada, texto);
     this.ultimaRespostaEm = Date.now();
   }
   async esperarAntesEnviar() {
@@ -634,16 +675,24 @@ class WhatsAppDiamante {
     }
     await this.esperarAntesEnviar();
     const legenda = this.legendaCurta(resposta, midia.tipo);
-    if (midia.tipo === "imagem")
-      await this.sock.sendMessage(para,
-        { image: midia.dados, caption: legenda });
-    else
-      await this.sock.sendMessage(para,
-        { video: midia.dados, caption: legenda,
-          mimetype: "video/mp4" });
+    const enviada = midia.tipo === "imagem"
+      ? await this.sock.sendMessage(para,
+          { image: midia.dados, caption: legenda })
+      : await this.sock.sendMessage(para,
+          { video: midia.dados, caption: legenda,
+            mimetype: "video/mp4" });
+    this.marcarEnviada(enviada, legenda);
     this.ultimaRespostaEm = Date.now();
     this.registrar("midia enviada pro dono (" + midia.tipo + ")");
     return midia.tipo;
+  }
+  // Recente = ultimos 10 min pelo carimbo do WhatsApp
+  // (segundos). Sem carimbo, nao arrisca: trata como
+  // recente so no upsert ao vivo, nao na sincronizacao.
+  mensagemRecente(msg) {
+    const carimbo = Number(msg && msg.messageTimestamp);
+    if (!carimbo) return false;
+    return Date.now() - carimbo * 1000 < 10 * 60 * 1000;
   }
   async receberUm(evento) {
     const config = await this.lerConfig();
@@ -678,8 +727,36 @@ class WhatsAppDiamante {
         continue;
       }
       if (chave.fromMe) {
-        this.registrar("mensagem recebida: " + onde +
-          " propria (" + tipo + "), ignorada sem loop");
+        // Casca de banana 2026-12-30: so ignora sem loop o
+        // que e nosso de verdade (id que nos enviamos, eco
+        // da ultima resposta) ou protocolo/sem texto. Texto
+        // no privado do dono que nao saiu daqui e o pai
+        // falando (inclusive pelo outro aparelho): responde.
+        const textoProprio = this.textoDaMensagem(msg).trim();
+        const nossa = (chave.id &&
+            this.idsEnviados.has(chave.id)) ||
+          (textoProprio && textoProprio ===
+              this.ultimaRespostaTexto &&
+            Date.now() - this.ultimaRespostaTextoEm <
+              2 * 60 * 1000);
+        const donoFalando = !ehGrupo && quem.ehDono &&
+          textoProprio && !nossa;
+        if (!donoFalando) {
+          this.registrar("mensagem recebida: " + onde +
+            " propria (" + tipo + "), ignorada sem loop" +
+            (nossa ? " (resposta nossa)" :
+              textoProprio ? " (nao e o dono)" :
+              " (protocolo/sem texto)"));
+          continue;
+        }
+        this.registrar("texto do dono pelo outro aparelho: " +
+          "nao e protocolo, vou responder");
+      }
+      if (tipoEvento === "append" && msg.messageTimestamp &&
+          !this.mensagemRecente(msg)) {
+        this.registrar("mensagem recebida: " + onde + " do " +
+          rotulo + " (" + tipo + "), sincronizada antiga, " +
+          "sem resposta atrasada");
         continue;
       }
       if (chave.id && this.idsVistos.has(chave.id)) {

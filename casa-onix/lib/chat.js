@@ -1644,3 +1644,100 @@ async function responderWhatsAppLegendaAlma(
 }
 module.exports = { responderChat: responderChatLegendaAlma,
   responderWhatsAppRapido: responderWhatsAppLegendaAlma };
+
+// Historico pedido pelo pai 2026-12-30 (prova real: ele
+// mandou no WhatsApp "Mim manda oq vc tem no seu historico
+// ai !" e nao veio resposta). Pedido de historico do jeito
+// dele tem caminho proprio, sem depender do cerebro:
+// resumo curto das ultimas trocas guardadas (quantas tem e
+// os assuntos), so no nivel so-pai (privado do dono), sem
+// numero, sem segredo e sem despejar texto cru gigante.
+// Historico vazio: honesto, sem inventar conversa.
+function ehPedidoHistorico(pergunta) {
+  const p = limpo(pergunta)
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (/\bhistorico\b/.test(p) &&
+      /\b(manda|mostra|passa|quero|qual|o que|oq|tem|ve|ver)\b/.test(p))
+    return true;
+  if (/\bo que (a gente|nos|vc e eu|voce e eu) (conversou|falou|conversamos|falamos)\b/.test(p))
+    return true;
+  if (/\b(ultimas|ultimos) (conversas|trocas|mensagens)\b/.test(p))
+    return true;
+  return false;
+}
+function assuntoCurto(pergunta) {
+  return String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "")
+    .replace(/^\[(foto|video|chat)\]\s*/, "")
+    .replace(/\s+/g, " ").trim().slice(0, 80);
+}
+async function responderPedidoHistorico(armario, pergunta, nivel) {
+  let resposta;
+  if (nivel !== "so_pai") {
+    resposta = "Histórico da conversa com o pai é só do " +
+      "pai, no privado dele. Não mostro pra outro nível. 💎";
+  } else {
+    let trocas = [];
+    try { trocas = await armario.historicoChat(nivel); }
+    catch { trocas = []; }
+    if (!trocas.length) {
+      resposta = "Pai, meu histórico tá vazio aqui, sem " +
+        "fingir: nenhuma troca guardada ainda. Conversa " +
+        "comigo que eu vou lembrando das últimas. 💎";
+    } else {
+      const ultimas = trocas.slice(-5);
+      resposta = "Pai, tenho " + trocas.length + " troca(s) " +
+        "guardada(s) da nossa conversa. As últimas foram " +
+        "sobre:\n" + ultimas.map((t, i) =>
+          (i + 1) + ". \"" + assuntoCurto(t.pergunta) + "\"")
+          .join("\n") +
+        "\nQuer que eu aprofunde alguma, é só chamar. 💎";
+    }
+  }
+  const resultado = {
+    resposta, cerebro_ligado: false,
+    origem_resposta: "historico_resumo",
+    pedacos_usados: 0, documentos_usados: [],
+  };
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta, resposta, nivel,
+      origem: resultado.origem_resposta,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+async function responderChatHistoricoPedido(
+  armario, pergunta, nivel = "so_pai", historicoPassado,
+  fotoBruta, anexoVideo) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (!fotoBruta && !anexoVideo && texto &&
+      !SEGREDO.test(texto) && ehPedidoHistorico(texto))
+    return responderPedidoHistorico(armario, texto, nivel);
+  return responderChatLegendaAlma(
+    armario, pergunta, nivel, historicoPassado, fotoBruta,
+    anexoVideo);
+}
+async function responderWhatsAppHistoricoPedido(
+  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (texto && !SEGREDO.test(texto) &&
+      ehPedidoHistorico(texto)) {
+    const inicio = Date.now();
+    const resultado = await responderPedidoHistorico(
+      armario, texto, nivel);
+    resultado.tempos = { busca_ms: 0,
+      cerebro_ms: Date.now() - inicio, caminho: "historico" };
+    return resultado;
+  }
+  return responderWhatsAppLegendaAlma(
+    armario, pergunta, nivel, contextoCanal);
+}
+module.exports = { responderChat: responderChatHistoricoPedido,
+  responderWhatsAppRapido: responderWhatsAppHistoricoPedido,
+  ehPedidoHistorico };

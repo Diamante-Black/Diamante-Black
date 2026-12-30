@@ -16,7 +16,8 @@ const { WhatsAppDiamante } = require("./lib/whatsapp");
 const armario = new Armario();
 const whatsapp = new WhatsAppDiamante(
   armario,
-  (texto, nivel) => responderWhatsAppRapido(armario, texto, nivel),
+  (texto, nivel, contexto) =>
+    responderWhatsAppRapido(armario, texto, nivel, contexto),
   { motorFalso: process.env.ONIX_WHATSAPP_FALSO === "sim" });
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
 
