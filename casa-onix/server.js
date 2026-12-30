@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { Armario } = require("./lib/armario");
 const { iniciarUpload, receberFatia, finalizarUpload } = require("./lib/arquivo");
+const { responderChat } = require("./lib/chat");
 
 const armario = new Armario();
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
@@ -123,6 +124,16 @@ const servidor = http.createServer(async (req, res) => {
         "cache-control": "private, no-store",
       });
       return res.end(imagem.dados);
+    }
+    // Item 3: chat de teste sobre o armario inteiro.
+    if (req.method === "POST" && url.pathname === "/chat") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const corpo = await lerCorpo(req);
+      const nivel = ehAdmin(req) ? (corpo.nivel || "so_pai")
+        : (corpo.nivel === "so_pai" ? "familia" : (corpo.nivel || "familia"));
+      const resultado = await responderChat(armario, corpo.pergunta || "", nivel);
+      return responder(res, resultado.erro ? 400 : 200, resultado);
     }
     return responder(res, 404, { erro: "porta nao existe" });
   } catch (erro) {

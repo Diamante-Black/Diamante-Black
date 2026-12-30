@@ -15,6 +15,9 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 #recado-chave{color:#9fe8b1;min-height:20px;margin:4px 0}
 #ultima-imagem{width:100%;border-radius:12px;margin:8px 0;display:none}
 #recado-arquivo{color:#9fe8b1;min-height:20px;margin:4px 0;white-space:pre-wrap}
+#chat-resposta{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px;line-height:1.5}
+#chat-meta{color:#b9b9c7;font-size:14px}
+#chat-imagem{width:100%;border-radius:12px;margin:8px 0;display:none}
 </style>
 </head>
 <body>
@@ -34,6 +37,13 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <p id="recado-arquivo"></p>
 <button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
 <img id="ultima-imagem" alt="Última imagem guardada no armário">
+<h2>💬 Chat de teste</h2>
+<p>Pergunta de gente sobre o que tá no armário. Ex.: quantos livros você tem? Quem é o Raskólnikov? Mostra a capa.</p>
+<textarea id="chat-pergunta" rows="3" placeholder="Pergunta pro Diamante Black"></textarea>
+<button onclick="enviarChat()">Perguntar</button>
+<div id="chat-resposta">Pronto pra conversar.</div>
+<p id="chat-meta"></p>
+<img id="chat-imagem" alt="Imagem guardada no armário">
 <pre id="saida">Pronto.</pre>
 <script>
 const saida=document.getElementById('saida');
@@ -120,6 +130,40 @@ async function mostrarUltimaImagem(){
     img.style.display='block';
     recadoArquivo.textContent='🖼️ '+ultima.titulo+' ('+ultima.tamanho_depois+' bytes comprimida)';
   }catch(erro){recadoArquivo.textContent='Falha honesta: '+erro.message;}
+}
+async function enviarChat(){
+  const campo=document.getElementById('chat-pergunta');
+  const pergunta=campo.value.trim();
+  const chave=document.getElementById('chave').value;
+  const resposta=document.getElementById('chat-resposta');
+  const meta=document.getElementById('chat-meta');
+  const img=document.getElementById('chat-imagem');
+  if(!pergunta){resposta.textContent='Escreve a pergunta primeiro';return;}
+  if(!chave){resposta.textContent='Cola e salva a chave primeiro';return;}
+  campo.value='';
+  resposta.textContent='Procurando no armário...';
+  meta.textContent='';img.style.display='none';
+  try{
+    const r=await fetch('/chat',{method:'POST',headers:{
+      'content-type':'application/json','x-onix-key':chave},
+      body:JSON.stringify({pergunta:pergunta,nivel:'so_pai'})});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.erro||'chat falhou');
+    resposta.textContent=d.resposta||'Sem resposta, sem inventar.';
+    const partes=[];
+    if(d.pedacos_usados)partes.push(d.pedacos_usados+' pedaço(s) do armário');
+    if(d.documentos_usados&&d.documentos_usados.length)
+      partes.push('de: '+d.documentos_usados.join(', '));
+    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':'ainda sem cérebro ligado aqui');
+    meta.textContent=partes.join(' · ');
+    if(d.imagem&&d.imagem.id){
+      const foto=await fetch('/imagem/'+d.imagem.id,{headers:{'x-onix-key':chave}});
+      if(foto.ok){img.src=URL.createObjectURL(await foto.blob());img.style.display='block';}
+    }
+  }catch(erro){
+    campo.value=pergunta;
+    resposta.textContent='Falha honesta: '+erro.message;
+  }
 }
 </script>
 </body>

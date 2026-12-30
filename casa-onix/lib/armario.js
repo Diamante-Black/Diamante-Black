@@ -204,6 +204,78 @@ class Armario {
     return { ficha: fichaImagem(imagem), dados: Buffer.from(imagem.dados_base64, "base64") };
   }
 
+  // Item 3: busca no armario inteiro, em lotes, sem carregar tudo.
+  async buscarInteiro(pergunta, nivelQuemPergunta = "so_pai", limite = 6) {
+    const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+    const termos = palavras(pergunta).filter((p) => ![
+      "quem", "qual", "quais", "onde", "quando", "como", "sobre",
+      "livro", "livros", "documento", "documentos", "voce", "tem",
+    ].includes(p));
+    if (!termos.length) return { achados: [], regras: [] };
+    const melhores = [];
+    const avaliar = (p) => {
+      if ((NIVEIS[p.nivel] ?? 2) > teto) return;
+      const corpo = palavras(p.titulo + " " + p.texto);
+      const pontos = termos.filter((t) => corpo.includes(t)).length;
+      if (!pontos) return;
+      melhores.push({
+        titulo: p.titulo, trecho: p.texto.slice(0, 1200),
+        nivel: p.nivel, casa_origem: "onix", ordem: p.ordem, pontos,
+      });
+      melhores.sort((a, b) => b.pontos - a.pontos || a.ordem - b.ordem);
+      if (melhores.length > Math.min(limite, 10)) melhores.pop();
+    };
+    if (this.db) {
+      const cursor = this.col("pedacos").find({})
+        .project({ titulo: 1, texto: 1, nivel: 1, ordem: 1 })
+        .batchSize(100);
+      for await (const pedaco of cursor) avaliar(pedaco);
+    } else {
+      for (const pedaco of this.pedacos) avaliar(pedaco);
+    }
+    let regras = this.db
+      ? await this.col("regras").find({}).sort({ _id: -1 }).limit(50).toArray()
+      : this.regras.slice(-50);
+    regras = regras.filter((r) => (NIVEIS[r.nivel] ?? 2) <= teto)
+      .map((r) => ({ errado: r.errado, certo: r.certo, nivel: r.nivel }));
+    return { achados: melhores, regras };
+  }
+  async documentosPorNivel(nivelQuemPergunta = "so_pai") {
+    const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+    const docs = [];
+    if (this.db) {
+      const cursor = this.col("documentos").find({}).batchSize(100);
+      for await (const doc of cursor)
+        if ((NIVEIS[doc.nivel] ?? 2) <= teto) docs.push(ficha(doc));
+    } else {
+      for (const doc of this.documentos)
+        if ((NIVEIS[doc.nivel] ?? 2) <= teto) docs.push(ficha(doc));
+    }
+    return docs;
+  }
+  async buscarImagem(pergunta, nivelQuemPergunta = "so_pai") {
+    const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+    const termos = palavras(pergunta);
+    let melhor = null;
+    const avaliar = (i) => {
+      if ((NIVEIS[i.nivel] ?? 2) > teto) return;
+      const corpo = palavras([i.titulo, i.documento_titulo, i.origem,
+        i.pagina === 1 ? "capa pagina 1" : ""].join(" "));
+      let pontos = termos.filter((t) => corpo.includes(t)).length;
+      if (termos.includes("capa") && i.pagina === 1) pontos += 3;
+      if (pontos && (!melhor || pontos > melhor.pontos))
+        melhor = { ...fichaImagem(i), pontos };
+    };
+    if (this.db) {
+      const cursor = this.col("imagens").find({})
+        .project({ dados_base64: 0 }).batchSize(50);
+      for await (const imagem of cursor) avaliar(imagem);
+    } else {
+      for (const imagem of this.imagens) avaliar(imagem);
+    }
+    return melhor;
+  }
+
   async listar(limite = 50) {
     const docs = this.db
       ? await this.col("documentos").find({}).sort({ _id: -1 })
