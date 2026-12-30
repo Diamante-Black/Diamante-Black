@@ -433,3 +433,31 @@ binario guardado e devolvido igual, Binary do Mongo lido,
 video antigo em base64 continua lendo, ficha sem dados,
 familia nao puxa so-pai. Antigas inteiras verdes. Sem
 variavel nova.
+
+Marcador de memoria do banco 2026-12-30 (revisao trazida
+pelo pai, adaptada a decisao dele: aberto sem chave, SEM
+titulos, so numeros, e compacto para nao encher a tela):
+- lib/armario.js 581 -> 642 linhas: usoBanco() so leitura
+  contando as colecoes (documentos, pedacos, imagens,
+  videos, regras, conversas_chat) com quantidade/bytes/
+  na_semana; no Mongo, usado = dataSize + indexSize do
+  dbStats (o que o Atlas gratis conta); limite padrao
+  512 MB (MONGODB_LIMITE_MB opcional, sem exigir cadastro).
+  Ultimos com titulo so com incluirUltimos (chave admin).
+- server.js 400 -> 405 linhas: GET /memoria sem chave
+  devolve so numeros, nunca titulos; com chave admin
+  inclui ultimos atras da chave.
+- public/index.html 435 -> 458 linhas: marcador compacto
+  (barra fina de 8px + uma linha de numeros e contagens),
+  carrega sozinho ao abrir, sem botao e sem lista de
+  titulos. Resto da tela igual, chave salva continua.
+Diff dos 3 arquivos trazidos conferido inteiro: so o
+marcador, nenhuma diferenca escondida. Adaptado da revisao:
+a rota nao exige mais chave, a tela nao mostra ultimos
+nem botao, e o usoBanco so busca titulos com admin.
+Prova local testes/teste-marcador-memoria.js 13/13:
+/memoria sem chave 200 so numeros, titulo so-pai conhecido
+ausente da resposta aberta, porcento certo, ultimos so
+com admin, tela compacta sem lista de titulos, outras
+portas 401 sem chave. Antigas inteiras verdes. Sem
+variavel nova obrigatoria.

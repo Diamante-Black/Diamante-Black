@@ -194,6 +194,11 @@ const servidor = http.createServer(async (req, res) => {
         return responder(res, 401, { erro: "sem chave" });
       return responder(res, 200, await armario.estado());
     }
+    // Marcador de memoria: aberto sem chave, so numeros, sem
+    // titulos (decisao do pai). Ultimos so com chave admin.
+    if (req.method === "GET" && url.pathname === "/memoria") {
+      return responder(res, 200, await armario.usoBanco(ehAdmin(req)));
+    }
     // Item 2: arquivo em fatias (so admin alimenta) e imagens guardadas.
     if (req.method === "POST" && url.pathname === "/arquivo/iniciar") {
       if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });

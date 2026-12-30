@@ -579,3 +579,64 @@ Armario.prototype.buscarVideo = async function (
   }
   return melhor;
 };
+
+// Marcador de memoria do banco (pedido do pai, 2026-12-30):
+// quanto ocupa e quantos itens entraram. So leitura, nada
+// apaga. Aberto sem chave e SEM titulos (decisao do pai):
+// ultimos so entram com incluirUltimos (chave admin).
+const COLECOES_MARCADOR = [
+  ["documentos", "documentos", "data_entrada"],
+  ["pedacos", "pedacos", null],
+  ["imagens", "imagens", "data_entrada"],
+  ["videos", "videos", "data_entrada"],
+  ["regras", "regras", "data"],
+  ["conversas_chat", "conversasChat", "data"],
+];
+Armario.prototype.usoBanco = async function (incluirUltimos) {
+  const limite = (Number(process.env.MONGODB_LIMITE_MB) || 512) * 1024 * 1024;
+  const semana = new Date(Date.now() - 7 * 86400000).toISOString();
+  const itens = [];
+  let ultimos = [];
+  for (const [nome, local, campoData] of COLECOES_MARCADOR) {
+    let quantidade = 0, bytes = 0, na_semana = null, recentes = [];
+    if (this.db) {
+      const col = this.col(nome);
+      const [soma] = await col.aggregate([{ $group: {
+        _id: null, n: { $sum: 1 }, bytes: { $sum: { $bsonSize: "$$ROOT" } },
+      } }]).toArray();
+      quantidade = soma ? soma.n : 0;
+      bytes = soma ? soma.bytes : 0;
+      if (campoData) {
+        na_semana = await col.countDocuments({ [campoData]: { $gte: semana } });
+        if (incluirUltimos && nome !== "conversas_chat" && nome !== "regras")
+          recentes = await col.find({})
+            .project({ _id: 0, titulo: 1, data_entrada: 1 })
+            .sort({ _id: -1 }).limit(10).toArray();
+      }
+    } else {
+      const lista = this[local] || [];
+      quantidade = lista.length;
+      bytes = lista.reduce((t, d) => t + Buffer.byteLength(JSON.stringify(d)), 0);
+      if (campoData) {
+        na_semana = lista.filter((d) => d[campoData] >= semana).length;
+        if (incluirUltimos && nome !== "conversas_chat" && nome !== "regras")
+          recentes = lista.slice(-10);
+      }
+    }
+    itens.push({ nome, quantidade, bytes, na_semana });
+    if (incluirUltimos) ultimos.push(...recentes.map((d) => ({
+      tipo: nome, titulo: d.titulo, data: d.data_entrada })));
+  }
+  let usado = itens.reduce((t, i) => t + i.bytes, 0);
+  if (this.db) {
+    // O Atlas gratis conta os dados mais os indices.
+    const s = await this.db.command({ dbStats: 1 });
+    usado = s.dataSize + s.indexSize;
+  }
+  const saida = { modo: this.modo, usado, limite,
+    porcento: Math.round(usado / limite * 1000) / 10, itens };
+  if (incluirUltimos) saida.ultimos = ultimos
+    .sort((a, b) => String(b.data).localeCompare(String(a.data)))
+    .slice(0, 10);
+  return saida;
+};
