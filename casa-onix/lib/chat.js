@@ -285,3 +285,59 @@ function ehLivro(doc) {
     (Array.isArray(doc.etiquetas) &&
       doc.etiquetas.some((e) => limpo(e) === "livro"));
 }
+
+// Historico persistente 2026-12-30 (pedido do pai): guardar
+// as ultimas 20 trocas por nivel no armario (Mongo) e mandar
+// historico pra Casa a cada pergunta, pra ele lembrar do que
+// ele mesmo falou. A Casa aceita teto de 10 no campo
+// historico [{pergunta,resposta}]: mandamos as 9 trocas mais
+// recentes inteiras e, quando ha mais que isso, 1 entrada de
+// resumo curto das trocas anteriores (rotulada como resumo,
+// no mesmo formato que a Casa ja aceita, sem formato novo).
+// Fallback honesto tambem registra (e fala dele na tela),
+// marcado origem fallback_honesto; erro de porta (pergunta
+// vazia, segredo barrado) nao registra.
+function historicoParaCasa(trocas) {
+  const lista = (trocas || []).map((t) => ({
+    pergunta: String(t.pergunta || "").slice(0, 1000),
+    resposta: String(t.resposta || "").slice(0, 2000),
+  }));
+  if (lista.length <= 10) return lista;
+  const antigas = lista.slice(0, -9);
+  const recentes = lista.slice(-9);
+  const resumo = antigas.map((t) =>
+    "Pai: " + t.pergunta.replace(/\s+/g, " ").slice(0, 70) +
+    " | Diamante Black: " +
+    t.resposta.replace(/\s+/g, " ").slice(0, 90)).join("\n");
+  return [{
+    pergunta: "[resumo das " + antigas.length +
+      " trocas anteriores desta conversa]",
+    resposta: resumo.slice(0, 2000),
+  }, ...recentes];
+}
+async function responderChatComHistorico(
+  armario, pergunta, nivel = "so_pai", historicoPassado) {
+  let guardadas = [];
+  try { guardadas = await armario.historicoChat(nivel); }
+  catch { guardadas = []; }
+  const historico = guardadas.length
+    ? historicoParaCasa(guardadas) : historicoPassado;
+  const resultado = await responderChatAjustado(
+    armario, pergunta, nivel, historico);
+  if (resultado.erro) return resultado;
+  const origem = resultado.cerebro_ligado ? "cerebro_casa"
+    : (resultado.imagem ? "imagem_armario" : "fallback_honesto");
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: String(pergunta || "").trim(),
+      resposta: resultado.resposta, nivel, origem,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+module.exports = { responderChat: responderChatComHistorico };

@@ -220,6 +220,26 @@ const servidor = http.createServer(async (req, res) => {
       const resultado = await responderChat(armario, corpo.pergunta || "", nivel);
       return responder(res, resultado.erro ? 400 : 200, resultado);
     }
+    // Historico de conversa 2026-12-30 (pedido do pai): ver e
+    // limpar as ultimas 20 trocas do nivel, com a mesma chave.
+    // Limpar apaga so o historico da conversa daquele nivel;
+    // documento, livro, regra e imagem nao sao tocados.
+    if (req.method === "GET" && url.pathname === "/historico") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const nivel = nivelPedido(req, url.searchParams.get("nivel"));
+      const historico = await armario.historicoChat(nivel);
+      return responder(res, 200, {
+        historico, total: historico.length, teto: 20, nivel,
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/historico/limpar") {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const corpo = await lerCorpo(req);
+      const nivel = nivelPedido(req, corpo.nivel);
+      return responder(res, 200, await armario.limparHistoricoChat(nivel));
+    }
     return responder(res, 404, { erro: "porta nao existe" });
   } catch (erro) {
     console.error("erro", url.pathname, erro.message);

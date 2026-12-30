@@ -352,3 +352,85 @@ function fichaImagem(i) {
 }
 
 module.exports = { Armario, NIVEIS };
+
+// Historico de conversa 2026-12-30 (pedido do pai): ele quer
+// que o Diamante Black lembre do que ele mesmo falou, nao so
+// 2 coisas, mas 20 trocas. Colecao nova conversas_chat no
+// Mongo do Onix, separada por nivel, janela das ultimas 20
+// trocas por nivel. E janela de conversa, nao memoria de
+// ensinamento: ao passar de 20, a troca mais antiga sai do
+// historico ativo; documento, regra e livro nao sao tocados.
+// Sem Mongo, memoria local do mesmo jeito honesto das outras
+// colecoes. Segredo nao entra: padrao de chave/token/senha e
+// redigido antes de guardar.
+const TETO_TROCAS_HISTORICO = 20;
+function redigirSegredoHistorico(texto) {
+  return String(texto || "").replace(
+    /(mongodb(\+srv)?:\/\/\S+|api[_-]?key|token|senha|password|cookie|bearer)(\s*[:=]\s*\S+|\s+\S+)?/gi,
+    "[segredo removido]");
+}
+function fichaTroca(t) {
+  return {
+    id: t.id, pergunta: t.pergunta, resposta: t.resposta,
+    nivel: t.nivel, origem: t.origem, data: t.data,
+  };
+}
+Armario.prototype.historicoChat = async function (nivel = "so_pai") {
+  nivel = NIVEIS[nivel] !== undefined ? nivel : "familia";
+  if (this.db) {
+    const trocas = await this.col("conversas_chat")
+      .find({ nivel }).sort({ _id: -1 })
+      .limit(TETO_TROCAS_HISTORICO).toArray();
+    return trocas.reverse().map(fichaTroca);
+  }
+  if (!this.conversasChat) this.conversasChat = [];
+  return this.conversasChat.filter((t) => t.nivel === nivel)
+    .slice(-TETO_TROCAS_HISTORICO).map(fichaTroca);
+};
+Armario.prototype.registrarTrocaChat = async function (
+  { pergunta, resposta, nivel, origem }) {
+  nivel = NIVEIS[nivel] !== undefined ? nivel : "familia";
+  const troca = {
+    id: crypto.randomUUID(),
+    pergunta: redigirSegredoHistorico(pergunta).slice(0, 2000),
+    resposta: redigirSegredoHistorico(resposta).slice(0, 4000),
+    nivel, origem: origem || "chat",
+    data: new Date().toISOString(),
+  };
+  if (!troca.pergunta.trim() || !troca.resposta.trim())
+    return { guardada: false, total: (await this.historicoChat(nivel)).length };
+  if (this.db) {
+    await this.col("conversas_chat").insertOne(troca);
+    const velhas = await this.col("conversas_chat")
+      .find({ nivel }).sort({ _id: -1 })
+      .skip(TETO_TROCAS_HISTORICO).project({ _id: 1 }).toArray();
+    if (velhas.length)
+      await this.col("conversas_chat")
+        .deleteMany({ _id: { $in: velhas.map((v) => v._id) } });
+  } else {
+    if (!this.conversasChat) this.conversasChat = [];
+    this.conversasChat.push(troca);
+    const doNivel = this.conversasChat.filter((t) => t.nivel === nivel);
+    if (doNivel.length > TETO_TROCAS_HISTORICO) {
+      const fora = new Set(doNivel
+        .slice(0, doNivel.length - TETO_TROCAS_HISTORICO)
+        .map((t) => t.id));
+      this.conversasChat = this.conversasChat.filter((t) => !fora.has(t.id));
+    }
+  }
+  return { guardada: true, total: (await this.historicoChat(nivel)).length };
+};
+Armario.prototype.limparHistoricoChat = async function (nivel = "so_pai") {
+  nivel = NIVEIS[nivel] !== undefined ? nivel : "familia";
+  let apagadas = 0;
+  if (this.db) {
+    const r = await this.col("conversas_chat").deleteMany({ nivel });
+    apagadas = r.deletedCount || 0;
+  } else {
+    if (!this.conversasChat) this.conversasChat = [];
+    const antes = this.conversasChat.length;
+    this.conversasChat = this.conversasChat.filter((t) => t.nivel !== nivel);
+    apagadas = antes - this.conversasChat.length;
+  }
+  return { limpo: true, nivel, apagadas };
+};

@@ -80,3 +80,41 @@ final do livro, segredo barrado, correção virando regra, estado.
 - Prova: `node testes/teste-item4.js` — 15 provas locais,
   mais as antigas inteiras (casa 9/9, arquivo 18/18,
   chat 10/10, ajuste Turquesa 10/10).
+
+## Histórico de conversa (pedido do pai, 2026-12-30)
+- O pai apontou que o Diamante Black não lembrava da própria
+  fala: listou os livros e, na pergunta seguinte ("qual tu
+  recomenda?"), respondeu como se não soubesse de quais
+  livros falavam.
+- Agora cada troca do chat (pergunta + resposta, data/hora,
+  nível e origem) fica guardada na coleção nova
+  `conversas_chat` do Mongo do Ônix — sobrevive a fechar a
+  tela e a reiniciar o Render. Janela das últimas 20 trocas
+  por nível (`so_pai`, `familia`, `publico` separados); ao
+  passar de 20, a mais antiga sai do histórico ativo. É
+  janela de conversa, não memória de ensinamento: livro,
+  documento e regra não são tocados.
+- A cada pergunta, o histórico guardado vai pra Casa no
+  campo `historico` que ela já aceita (teto dela: 10). Como
+  guardamos 20, mandamos as 9 trocas mais recentes inteiras
+  e 1 entrada de resumo curto das anteriores, rotulada como
+  resumo, no mesmo formato `{pergunta,resposta}` — sem
+  formato novo. Histórico passado na chamada só é usado
+  quando ainda não há histórico guardado naquele nível.
+- Fallback honesto (sem cérebro) também registra, marcado
+  `origem: fallback_honesto`; resposta do cérebro marca
+  `cerebro_casa` e imagem do armário marca `imagem_armario`.
+  Erro de porta (pergunta vazia, segredo barrado) não
+  registra. Segredo na resposta é redigido antes de guardar;
+  tetos por troca: pergunta 2.000, resposta 4.000 caracteres.
+- Portas novas com a mesma chave: `GET /historico` (nível
+  por `?nivel=` ou `x-diamante-nivel`; admin sem nível usa
+  `so_pai`, ligação sem nível usa `familia`) e
+  `POST /historico/limpar` (apaga só o histórico daquele
+  nível). Sem chave: 401.
+- Tela: recado "Histórico ligado: ele lembra das últimas 20
+  trocas" e botão discreto "Limpar histórico" com
+  confirmação; a resposta mostra quantas trocas ele lembra.
+- Prova: `node testes/teste-historico.js` — 12 provas
+  locais, mais as antigas inteiras (casa 9/9, arquivo
+  18/18, chat 10/10, ajuste Turquesa 10/10, item4 15/15).
