@@ -5,7 +5,8 @@ const fs = require("fs");
 const path = require("path");
 const { Armario } = require("./lib/armario");
 const { iniciarUpload, receberFatia, finalizarUpload } = require("./lib/arquivo");
-const { responderChat } = require("./lib/chat");
+const { responderChat, responderWhatsAppRapido } =
+  require("./lib/chat");
 const { ICONES_PWA } = require("./lib/icones-pwa");
 // WhatsApp 2026-12-30 (ordem do pai): painel de pareamento
 // igual o Diamante Bot, motor em arquivo proprio. Teste
@@ -15,7 +16,7 @@ const { WhatsAppDiamante } = require("./lib/whatsapp");
 const armario = new Armario();
 const whatsapp = new WhatsAppDiamante(
   armario,
-  (texto, nivel) => responderChat(armario, texto, nivel),
+  (texto, nivel) => responderWhatsAppRapido(armario, texto, nivel),
   { motorFalso: process.env.ONIX_WHATSAPP_FALSO === "sim" });
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
 

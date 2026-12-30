@@ -140,6 +140,12 @@ class WhatsAppDiamante {
     this.pairingCodigo = null;
     this.pairingExpiraEm = null;
     this.sessaoLocal = new Map();
+    // Prova real 2026-12-30: mensagem do pai chegou e o
+    // terminal ficou mudo. Toda chegada agora registra
+    // linha (privado/grupo, dono/comum, tipo), sem
+    // conteudo e sem numero inteiro; id repetido (append
+    // duplicado) nao responde duas vezes.
+    this.idsVistos = new Set();
   }
   registrar(texto) {
     const hora = new Date().toLocaleTimeString("pt-BR",
@@ -468,10 +474,41 @@ class WhatsAppDiamante {
     await this.apagarSessao();
     return { ok: true, estado: this.estado };
   }
+  // Desembrulha ephemeral/viewOnce/documento com legenda
+  // (Baileys 7): o texto de verdade mora dentro do embrulho.
+  desembrulhar(conteudo) {
+    let m = conteudo || {};
+    for (let i = 0; i < 5; i++) {
+      const dentro = m.ephemeralMessage || m.viewOnceMessage ||
+        m.viewOnceMessageV2 || m.viewOnceMessageV2Extension ||
+        m.documentWithCaptionMessage;
+      if (!dentro || !dentro.message) break;
+      m = dentro.message;
+    }
+    return m;
+  }
+  tipoDaMensagem(msg) {
+    if (!msg || !msg.message)
+      return msg && msg.messageStubType ? "stub" : "sem-conteudo";
+    const m = this.desembrulhar(msg.message);
+    if (m.conversation || m.extendedTextMessage) return "texto";
+    if (m.imageMessage) return "foto";
+    if (m.audioMessage) return "audio";
+    if (m.videoMessage) return "video";
+    if (m.documentMessage) return "documento";
+    if (m.stickerMessage) return "figurinha";
+    if (m.protocolMessage) return "protocolo";
+    if (m.reactionMessage) return "reacao";
+    if (m.senderKeyDistributionMessage) return "chave-grupo";
+    return "outro";
+  }
   textoDaMensagem(msg) {
-    const m = (msg && msg.message) || {};
+    const m = this.desembrulhar(msg && msg.message);
     return m.conversation ||
-      (m.extendedTextMessage && m.extendedTextMessage.text) || "";
+      (m.extendedTextMessage && m.extendedTextMessage.text) ||
+      (m.imageMessage && m.imageMessage.caption) ||
+      (m.videoMessage && m.videoMessage.caption) ||
+      (m.documentMessage && m.documentMessage.caption) || "";
   }
   // Primeira fase: so privado do dono responde, pelo chat
   // que ja existe. Grupo/comum: conta e nao guarda nada.
@@ -481,7 +518,8 @@ class WhatsAppDiamante {
   receber(evento) {
     this.fila = this.fila
       .then(() => this.receberUm(evento))
-      .catch(() => {});
+      .catch(() => this.registrar(
+        "erro simples: falha ao tratar mensagem recebida"));
     return this.fila;
   }
   async esperarRitmoHumano() {
@@ -508,32 +546,117 @@ class WhatsAppDiamante {
   }
   async receberUm(evento) {
     const config = await this.lerConfig();
+    const tipoEvento = (evento && evento.type) || "notify";
     for (const msg of (evento && evento.messages) || []) {
-      if (!msg.message || (msg.key && msg.key.fromMe)) continue;
-      const remetente = (msg.key && msg.key.remoteJid) || "";
-      // Status: ACK desligado, nem le nem confirma.
-      if (remetente === "status@broadcast") continue;
+      const chave = (msg && msg.key) || {};
+      const remetente = chave.remoteJid || "";
       const ehGrupo = remetente.endsWith("@g.us");
-      const autor = ehGrupo && msg.key.participant
-        ? msg.key.participant : remetente;
-      const alt = ehGrupo ? msg.key.participantAlt
-        : msg.key.remoteJidAlt;
+      const onde = ehGrupo ? "grupo" : "privado";
+      const tipo = this.tipoDaMensagem(msg);
+      const autor = ehGrupo && chave.participant
+        ? chave.participant : remetente;
+      const alt = ehGrupo ? chave.participantAlt
+        : chave.remoteJidAlt;
+      // Par LID<->numero nos dois sentidos, quando o motor
+      // entrega: autor LID com alt numero, ou autor numero
+      // com alt LID.
       if (String(autor).endsWith("@lid") && alt)
         await this.aprenderLid(autor, alt);
+      if (alt && String(alt).endsWith("@lid") &&
+          !String(autor).endsWith("@lid"))
+        await this.aprenderLid(alt, autor);
       const quem = reconhecerComLid(autor, alt,
         config.numero_dono,
         { ...(config.lid_mapa || {}), ...this.lidMapa });
-      if (ehGrupo) { this.contagem.grupo++; continue; }
-      if (!quem.ehDono) { this.contagem.comum++; continue; }
+      const rotulo = quem.ehDono ? "dono" : "comum";
+      // Toda chegada registra, mesmo sem responder: log
+      // silencioso foi o furo da prova real do pai.
+      if (remetente === "status@broadcast") {
+        this.registrar("mensagem recebida: status (" + tipo +
+          "), ignorado sem ACK");
+        continue;
+      }
+      if (chave.fromMe) {
+        this.registrar("mensagem recebida: " + onde +
+          " propria (" + tipo + "), ignorada sem loop");
+        continue;
+      }
+      if (chave.id && this.idsVistos.has(chave.id)) {
+        this.registrar("mensagem recebida: " + onde + " do " +
+          rotulo + " (" + tipo + "), repetida, ignorada");
+        continue;
+      }
+      if (chave.id) {
+        this.idsVistos.add(chave.id);
+        if (this.idsVistos.size > 200)
+          this.idsVistos = new Set([...this.idsVistos].slice(-100));
+      }
+      if (ehGrupo) {
+        this.contagem.grupo++;
+        this.registrar("mensagem recebida: grupo do " + rotulo +
+          " (" + tipo + "), sem resposta nesta fase");
+        continue;
+      }
+      if (!quem.ehDono) {
+        this.contagem.comum++;
+        const viaLid = String(autor).endsWith("@lid") && !alt
+          ? ", via LID sem par" : "";
+        this.registrar("mensagem recebida: privado de comum (" +
+          tipo + viaLid + "), sem resposta nesta fase");
+        continue;
+      }
       this.contagem.dono++;
-      this.registrar("mensagem do dono recebida");
+      this.registrar("mensagem do dono recebida (privado, " +
+        tipo + (tipoEvento === "append" ? ", sincronizada" : "") +
+        ")");
       const texto = this.textoDaMensagem(msg).trim();
-      if (!texto || !this.sock) continue;
-      const resultado = await this.responder(texto, "so_pai");
-      const resposta = resultado && resultado.resposta;
-      if (resposta) {
+      if (!this.sock) {
+        this.registrar("erro simples: dono chamou mas estou " +
+          "desconectado, sem resposta");
+        continue;
+      }
+      if (!texto) {
+        // Stub/sem conteudo ou midia sem legenda: nunca
+        // silencio pro pai, resposta honesta curta.
+        try {
+          await this.enviarTexto(remetente,
+            "Pai, chegou aqui (" + tipo + "), mas por " +
+            "enquanto no WhatsApp eu só respondo texto. " +
+            "Manda por escrito que eu respondo. 💎");
+          this.registrar("resposta honesta enviada pro dono (" +
+            tipo + " sem texto)");
+        } catch {
+          this.registrar("erro simples: nao consegui " +
+            "responder o dono agora");
+        }
+        continue;
+      }
+      let resposta = "";
+      const tInicio = Date.now();
+      try {
+        const resultado = await this.responder(texto, "so_pai");
+        resposta = (resultado && resultado.resposta) || "";
+        const tempos = (resultado && resultado.tempos) || {};
+        this.registrar("tempos: busca " +
+          Math.round((tempos.busca_ms || 0) / 100) / 10 +
+          "s, cerebro " +
+          Math.round((tempos.cerebro_ms || 0) / 100) / 10 +
+          "s (" + (tempos.caminho || "completo") + ")");
+      } catch {
+        this.registrar("erro simples: cerebro nao respondeu " +
+          "agora, avisando o dono");
+      }
+      if (!resposta)
+        resposta = "Pai, travei aqui e não consegui pensar " +
+          "agora. Manda de novo daqui a pouco. 💎";
+      try {
         await this.enviarTexto(remetente, resposta);
-        this.registrar("resposta enviada pro dono");
+        this.registrar("resposta enviada pro dono em " +
+          Math.round((Date.now() - tInicio) / 100) / 10 +
+          "s no total");
+      } catch {
+        this.registrar("erro simples: nao consegui enviar " +
+          "a resposta pro dono");
       }
     }
   }

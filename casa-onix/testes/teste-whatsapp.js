@@ -170,6 +170,62 @@ servidor.listen(0, async () => {
   confere("privado do dono por LID responde e aprende o par",
     enviadas.length === antesStatus + 1 &&
     whatsapp.lidMapa["999888"] === DONO);
+  // Prova real 2026-12-30: pai mandou no privado e o
+  // terminal ficou mudo. Toda chegada registra linha.
+  const logsAntes = whatsapp.logs.length;
+  await whatsapp.receber(evento(COMUM + "@s.whatsapp.net", "oi de novo"));
+  await whatsapp.receber(evento("12345@g.us", "grupo de novo",
+    COMUM + "@s.whatsapp.net"));
+  await whatsapp.receber({ type: "notify", messages: [{ key: {
+    remoteJid: DONO + "@s.whatsapp.net", fromMe: true },
+    message: { conversation: "eu mesmo" } }] });
+  await whatsapp.receber({ type: "notify", messages: [{ key: {
+    remoteJid: "777666@lid", fromMe: false },
+    message: { conversation: "quem sou eu" } }] });
+  const logsChegada = whatsapp.logs.slice(logsAntes).join("\n");
+  confere("toda chegada loga: comum, grupo, propria, LID sem par",
+    logsChegada.includes("privado de comum (texto)") &&
+    logsChegada.includes("grupo do comum (texto)") &&
+    logsChegada.includes("privado propria (texto)") &&
+    logsChegada.includes("via LID sem par") &&
+    !logsChegada.includes(COMUM) &&
+    !logsChegada.includes("oi de novo"));
+  const antesEfemera = enviadas.length;
+  await whatsapp.receber({ type: "notify", messages: [{ key: {
+    remoteJid: "999888@lid", remoteJidAlt: DONO + "@s.whatsapp.net",
+    fromMe: false, id: "msg-efemera-1" },
+    message: { ephemeralMessage: { message: {
+      extendedTextMessage: { text: "quem e teu pai?" } } } } }] });
+  confere("dono por LID+alt em ephemeral responde e loga",
+    enviadas.length === antesEfemera + 1 &&
+    whatsapp.logs.join("\n")
+      .includes("mensagem do dono recebida (privado, texto)"));
+  await whatsapp.receber({ type: "append", messages: [{ key: {
+    remoteJid: DONO + "@s.whatsapp.net", fromMe: false,
+    id: "msg-efemera-1" },
+    message: { conversation: "quem e teu pai?" } }] });
+  confere("append repetido nao responde duas vezes, mas loga",
+    enviadas.length === antesEfemera + 1 &&
+    whatsapp.logs.join("\n").includes("repetida, ignorada"));
+  const antesStub = enviadas.length;
+  await whatsapp.receber({ type: "notify", messages: [{ key: {
+    remoteJid: DONO + "@s.whatsapp.net", fromMe: false,
+    id: "msg-stub-1" }, messageStubType: 2 }] });
+  confere("stub do dono: loga e responde honesto, sem silencio",
+    enviadas.length === antesStub + 1 &&
+    /só respondo texto/.test(enviadas[antesStub].texto) &&
+    whatsapp.logs.join("\n")
+      .includes("mensagem do dono recebida (privado, stub)"));
+  const responderOriginal = whatsapp.responder;
+  whatsapp.responder = async () => { throw new Error("caiu"); };
+  const antesErro = enviadas.length;
+  await whatsapp.receber(evento(DONO + "@s.whatsapp.net", "oi cerebro"));
+  whatsapp.responder = responderOriginal;
+  confere("erro do cerebro: log simples e resposta honesta",
+    enviadas.length === antesErro + 1 &&
+    /travei aqui/.test(enviadas[antesErro].texto) &&
+    whatsapp.logs.join("\n")
+      .includes("cerebro nao respondeu agora"));
   whatsapp.ultimaRespostaEm = Date.now();
   confere("6s entre mensagens seguidas em sequencia",
     whatsapp.esperaSequenciaMs === 6000 &&

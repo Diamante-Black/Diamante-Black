@@ -669,3 +669,17 @@ completa 55+DDD+numero; pairing code usa a forma completa.
 Fixo nao ganha 9 e numero diferente de verdade continua
 diferente. Log segue sem numero inteiro.
 Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
+
+## Velocidade no WhatsApp (2026-12-30)
+- Caminho rapido so pro WhatsApp (`responderWhatsAppRapido`):
+  busca no armario e historico em paralelo, contexto enxuto
+  (3 trechos de 600), historico das 4 ultimas trocas
+  cortadas, registro da troca em segundo plano.
+- Saudacao/identidade nao varrem o armario; contagem, foto,
+  cara, video e guardar seguem pelo caminho completo.
+- Terminal de logs mostra tempos por etapa (busca, cerebro,
+  total), sem conteudo nem numero. Espera humana 1,5-4s e
+  fila serial ficam (protecao anti-bloqueio).
+- Log de toda chegada (privado/grupo, dono/comum, tipo),
+  repetida ignorada, status ignorado sem ACK e resposta
+  honesta curta pra midia sem texto no privado do dono.

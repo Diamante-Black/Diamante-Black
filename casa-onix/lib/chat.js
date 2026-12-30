@@ -1383,3 +1383,104 @@ async function responderChatGuardarAnexo(
     armario, pergunta, nivel, historicoPassado, fotoBruta);
 }
 module.exports = { responderChat: responderChatGuardarAnexo };
+
+// Velocidade WhatsApp 2026-12-30 (ordem do pai): prova real
+// levou ~40s. Onde ia o tempo: busca no armario e historico
+// em serie (duas idas ao Mongo), contexto de ate 6 trechos
+// de 2.000 + historico de 10 trocas inteiras pesando na
+// chamada a Casa, e registro da troca esperado antes de
+// responder. Caminho rapido so pro WhatsApp, sem perder
+// memoria: busca e historico em paralelo, contexto enxuto
+// (3 trechos de 600), historico das 4 ultimas trocas
+// cortadas, registro da troca em segundo plano. Saudacao e
+// identidade nao varrem o armario. Contagem/foto/cara/
+// video/guardar seguem pelo caminho completo de sempre.
+// Espera humana e fila serial ficam no lib/whatsapp.js.
+function ehPapoSemArmario(texto) {
+  const t = limpo(texto);
+  return /^(diamante black[, ]*)?(oi|ola|e ai|salve|bom dia|boa tarde|boa noite|tudo bem|como (vc|voce) (ta|esta)|quem e (teu|seu) pai|quem e voce|quem e vc|seu nome|teu nome)\b/.test(t);
+}
+async function responderWhatsAppRapido(armario, pergunta, nivel = "so_pai") {
+  const inicio = Date.now();
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (!texto) return { erro: "pergunta vazia" };
+  if (SEGREDO.test(texto))
+    return { erro: "segredo nao vai no chat nem para o cerebro" };
+  const especial = ehContagem(texto) || ehPedidoImagem(texto) ||
+    ehPedidoCaraDele(texto) || ehPedidoFotoDoPai(texto) ||
+    ehPedidoVideo(texto) || ehPedidoGuardar(texto);
+  if (especial) {
+    const resultado = await responderChatGuardarAnexo(
+      armario, texto, nivel);
+    resultado.tempos = { busca_ms: 0,
+      cerebro_ms: Date.now() - inicio, caminho: "completo" };
+    return resultado;
+  }
+  const tBusca = Date.now();
+  const [busca, guardadas] = await Promise.all([
+    ehPapoSemArmario(texto)
+      ? Promise.resolve({ achados: [] })
+      : armario.buscarInteiro(texto, nivel, 3)
+          .catch(() => ({ achados: [] })),
+    armario.historicoChat(nivel).catch(() => []),
+  ]);
+  const buscaMs = Date.now() - tBusca;
+  const achados = (busca && busca.achados) || [];
+  const trechos = achados.slice(0, 3).map((a) => ({
+    titulo: a.titulo,
+    trecho: String(a.trecho || "").slice(0, 600),
+    ordem: a.ordem, nivel: a.nivel,
+  }));
+  const historico = (guardadas || []).slice(-4).map((t) => ({
+    pergunta: String(t.pergunta || "").slice(0, 300),
+    resposta: String(t.resposta || "").slice(0, 300),
+  }));
+  const reserva = {
+    pedacos_usados: trechos.length,
+    documentos_usados: [...new Set(trechos.map((t) => t.titulo))],
+  };
+  const tCerebro = Date.now();
+  let resultado = null, falha = null;
+  try {
+    const dados = await chamarCerebroCasa(
+      texto, trechos, nivel, historico);
+    if (dados) resultado = respostaDoCerebro(dados, reserva);
+  } catch (erro) { falha = erro.message; }
+  const cerebroMs = Date.now() - tCerebro;
+  if (!resultado) {
+    resultado = {
+      ...reserva, cerebro_ligado: false, pesquisa: null,
+      resposta: achados.length
+        ? (falha
+            ? "O cérebro da Casa falhou agora (" + falha + "). "
+            : "Ainda sem cérebro ligado aqui. ") +
+          "Estes são os trechos do armário:\n\n" +
+          achados.map((a, i) => (i + 1) + ". De " +
+            nomeBonito(a.titulo) + ": " +
+            String(a.trecho).replace(/\s+/g, " ").trim()
+              .slice(0, 600)).join("\n\n")
+        : "Pai, travei aqui e não consegui pensar agora" +
+          (falha ? " (" + falha + ")" : "") +
+          ". Manda de novo daqui a pouco. 💎",
+    };
+  }
+  resultado.tempos = { busca_ms: buscaMs,
+    cerebro_ms: cerebroMs, caminho: "rapido" };
+  // Registro da troca em segundo plano: guardar nao pode
+  // segurar a resposta no WhatsApp. Erro nao some: fica
+  // marcado no resultado quando der tempo de ver.
+  armario.registrarTrocaChat({
+    pergunta: texto, resposta: resultado.resposta, nivel,
+    origem: resultado.cerebro_ligado
+      ? "cerebro_casa" : "fallback_honesto",
+  }).then((registro) => {
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  }).catch((erro) => {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  });
+  return resultado;
+}
+module.exports = { responderChat: responderChatGuardarAnexo,
+  responderWhatsAppRapido };
