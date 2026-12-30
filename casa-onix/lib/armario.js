@@ -8,8 +8,13 @@ const SEGREDO = /(mongodb(\+srv)?:\/\/|api[_-]?key|token|senha|password|cookie|b
 function impressao(texto) {
   return crypto.createHash("sha256").update(texto).digest("hex");
 }
+// "desenha-me" nao e segredo (mesmo furo do upload,
+// 2026-12-30): trava so palavra inteira com contexto
+// de valor, ex. "senha:" barra, "desenha-me" passa.
+const SEGREDO_DE_VERDADE =
+  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\bbearer\s+[a-z0-9._-]{8,})/i;
 function semSegredo(...partes) {
-  return !partes.some((p) => p && SEGREDO.test(String(p)));
+  return !partes.some((p) => p && SEGREDO_DE_VERDADE.test(String(p)));
 }
 function pedacosDe(texto, tamanho = 2000) {
   const saida = [];
@@ -592,6 +597,30 @@ const COLECOES_MARCADOR = [
   ["regras", "regras", "data"],
   ["conversas_chat", "conversasChat", "data"],
 ];
+// Livro x documento no marcador (pedido do pai com print,
+// 2026-12-30): tabela de emojis e teste nao sao livro e
+// nao podem marcar com icone de livro. Livro de verdade =
+// etiqueta "livro" ou fonte PDF/EPUB; documento de regras
+// sem etiqueta livro nao conta. So numero sai, sem titulo.
+function ehLivroMarcador(doc) {
+  const etiquetas = (Array.isArray(doc.etiquetas)
+    ? doc.etiquetas : []).map((e) =>
+    String(e).toLowerCase().normalize("NFD")
+      .replace(/[̀-ͯ]/g, "").trim());
+  if (etiquetas.includes("livro")) return true;
+  const nome = String(doc.titulo || "") + " " + etiquetas.join(" ");
+  if (/regras do oficial|detalhe dos projetos/.test(
+    nome.toLowerCase())) return false;
+  return /\.(pdf|epub)$/i.test(String(doc.fonte || ""));
+}
+Armario.prototype.contarLivrosMarcador = async function () {
+  const fichas = this.db
+    ? await this.col("documentos").find({})
+        .project({ _id: 0, titulo: 1, fonte: 1, etiquetas: 1 })
+        .toArray()
+    : this.documentos;
+  return fichas.filter(ehLivroMarcador).length;
+};
 Armario.prototype.usoBanco = async function (incluirUltimos) {
   const limite = (Number(process.env.MONGODB_LIMITE_MB) || 512) * 1024 * 1024;
   const semana = new Date(Date.now() - 7 * 86400000).toISOString();
@@ -634,7 +663,8 @@ Armario.prototype.usoBanco = async function (incluirUltimos) {
     usado = s.dataSize + s.indexSize;
   }
   const saida = { modo: this.modo, usado, limite,
-    porcento: Math.round(usado / limite * 1000) / 10, itens };
+    porcento: Math.round(usado / limite * 1000) / 10, itens,
+    livros: await this.contarLivrosMarcador() };
   if (incluirUltimos) saida.ultimos = ultimos
     .sort((a, b) => String(b.data).localeCompare(String(a.data)))
     .slice(0, 10);

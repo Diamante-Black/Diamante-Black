@@ -248,6 +248,18 @@ function escolherArquivo(){
     document.getElementById('arquivo-titulo'),
     document.getElementById('arquivo-etiquetas'));
 }
+// Limpar sozinho depois de enviar (pedido do pai com
+// print, 2026-12-30): sucesso limpa titulo, etiquetas e
+// arquivo escolhido pro proximo envio, sem apagar na mao.
+// Falha nao chama isto: campos ficam pra tentar de novo.
+function limparCamposArquivo(){
+  const titulo=document.getElementById('arquivo-titulo');
+  const etiquetas=document.getElementById('arquivo-etiquetas');
+  const campo=document.getElementById('arquivo');
+  titulo.value='';titulo.dataset.automatico='';
+  etiquetas.value='';etiquetas.dataset.automatico='';
+  campo.value='';
+}
 async function enviarArquivo(){
   const arquivo=document.getElementById('arquivo').files[0];
   const chave=document.getElementById('chave').value;
@@ -286,6 +298,7 @@ async function enviarArquivo(){
     for(const p of resultado.pulou||[])linhas.push('⏭️ Pulei '+p.nome+': '+p.motivo);
     recadoArquivo.style.color=(resultado.entrou||[]).length?'#9fe8b1':'#ffb3b3';
     recadoArquivo.textContent=linhas.join('\n')||'Nada entrou, sem inventar.';
+    if((resultado.entrou||[]).length)limparCamposArquivo();
     verMemoria(true);
   }catch(erro){recadoArquivo.style.color='#ffb3b3';recadoArquivo.textContent='Falha honesta: '+erro.message;}
 }
@@ -354,10 +367,16 @@ async function verMemoria(silencioso){
     const d=await r.json();
     if(!r.ok)throw new Error(d.erro||'nao contou');
     const mb=b=>b<1048576?(b/1024).toFixed(1)+' KB':(b/1048576).toFixed(1)+' MB';
-    const nomes={documentos:'📚',pedacos:'🧩',imagens:'🖼️',videos:'🎬',regras:'📏',conversas_chat:'💬'};
+    const nomes={documentos:'📄',pedacos:'🧩',imagens:'🖼️',videos:'🎬',regras:'📏',conversas_chat:'💬'};
     barra.value=Math.min(100,d.porcento);
-    const contagens=d.itens.filter(i=>i.quantidade>0)
-      .map(i=>(nomes[i.nome]||i.nome)+' '+i.quantidade).join(' · ');
+    // Livro separado de documento (pedido do pai): 📚 so
+    // livro de verdade, 📄 todo documento, tabela/teste
+    // nao marcam como livro.
+    const partesContagem=d.itens.filter(i=>i.quantidade>0)
+      .map(i=>(nomes[i.nome]||i.nome)+' '+i.quantidade);
+    if(typeof d.livros==='number'&&d.livros>0)
+      partesContagem.unshift('📚 '+d.livros);
+    const contagens=partesContagem.join(' · ');
     texto.textContent=(d.porcento>=70?'🔴':d.porcento>=50?'🟡':'🟢')+' '+
       mb(d.usado)+' de '+mb(d.limite)+' ('+d.porcento+'%)'+
       (contagens?' · '+contagens:'')+

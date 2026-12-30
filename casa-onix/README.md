@@ -762,3 +762,16 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   inteira/contexto); erro de guardar vira falha honesta,
   nunca verde falso; sucesso so depois de conferir
   documento + pedacos gravados e contaveis no banco.
+
+## Marcador livro x documento + limpar campo (2026-12-30)
+
+- Pedido do pai com print: tabela de emojis nao marca
+  como livro. Marcador mostra 📚 so livro de verdade
+  (PDF/EPUB ou etiqueta livro) e 📄 documentos no
+  total; tabela/teste ficam em documento, sem icone
+  de livro. /memoria ganha "livros", so numero.
+- Campo do Arquivo limpa sozinho depois de enviar com
+  sucesso (titulo, etiquetas e arquivo escolhido);
+  na falha mantem pra tentar de novo. Verde continua.
+- Mesmo furo do "desenha-me" fechado no alimentar
+  texto: trava de segredo so palavra com contexto.

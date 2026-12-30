@@ -28,8 +28,10 @@ servidor.listen(0, async () => {
     chamadas >= 4);
   confere("alimentar texto atualiza so no sucesso",
     pagina.includes("if(ok)verMemoria(true);"));
+  // 2026-12-30: entre o recado e o marcador entrou o
+  // limpar campos no sucesso (pedido do pai).
   confere("enviar arquivo atualiza depois do recado de sucesso",
-    pagina.includes("'Nada entrou, sem inventar.';\n    verMemoria(true);"));
+    pagina.includes("'Nada entrou, sem inventar.';\n    if((resultado.entrou||[]).length)limparCamposArquivo();\n    verMemoria(true);"));
   confere("limpar historico atualiza depois de limpar",
     pagina.includes("troca(s) apagada(s)). Ele lembra das próximas 20.';\n    verMemoria(true);"));
   confere("chat atualiza depois da resposta (historico muda)",
