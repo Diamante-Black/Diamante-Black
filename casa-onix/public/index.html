@@ -322,6 +322,92 @@ async function enviarChat(){
     resposta.textContent='Falha honesta: '+erro.message;
   }
 }
+// Casa acordando 2026-12-30: a pesquisa do notebook do
+// pai voltou com erro cru na tela porque a resposta do
+// /chat era pagina HTML de acordando/erro do Render e a
+// tela lia como JSON. Agora a tela le como texto primeiro,
+// so aceita JSON de verdade, tenta de novo UMA vez sozinha
+// quando a casa esta acordando e a falha final e em
+// portugues simples, sem erro de programacao pro pai.
+async function lerRespostaChatSegura(r){
+  const bruto=await r.text().catch(()=> '');
+  let d=null;
+  try{d=bruto?JSON.parse(bruto):{};}catch(e){d=null;}
+  const html=d===null||/^\s*</.test(bruto);
+  return {d:d||{},html:html,
+    acordando:html||r.status===502||r.status===503||r.status===504};
+}
+function mensagemSimplesChat(erro){
+  const texto=String((erro&&erro.message)||erro||'');
+  if(!texto||/[<>{}]|unexpected|doctype|json|stack|syntax|failed to fetch|network/i.test(texto))
+    return 'a casa tá acordando do sono do Render, pai. Espera um pouco e pergunta de novo.';
+  return texto;
+}
+async function enviarChat(){
+  const campo=document.getElementById('chat-pergunta');
+  const pergunta=campo.value.trim();
+  const chave=document.getElementById('chave').value;
+  const resposta=document.getElementById('chat-resposta');
+  const meta=document.getElementById('chat-meta');
+  const img=document.getElementById('chat-imagem');
+  const foto=fotoChatDataUri;
+  if(!pergunta&&!foto){resposta.textContent='Escreve a pergunta ou escolhe uma foto primeiro';return;}
+  if(!chave){resposta.textContent='Cola e salva a chave primeiro';return;}
+  campo.value='';
+  const querPesquisa=/pesquisa|busca no google|noticia de hoje|preco atual|cotacao|placar/i.test(pergunta);
+  resposta.textContent=foto?'Olhando a foto...':(querPesquisa?'Pesquisando na internet...':'Procurando no armário...');
+  meta.textContent='';img.style.display='none';
+  document.getElementById('chat-fontes').textContent='';
+  try{
+    const corpo={pergunta:pergunta,nivel:'so_pai'};
+    if(foto)corpo.foto=foto;
+    let d=null;
+    for(let tentativa=0;tentativa<2;tentativa++){
+      let r=null;
+      try{
+        r=await fetch('/chat',{method:'POST',headers:{
+          'content-type':'application/json','x-onix-key':chave},
+          body:JSON.stringify(corpo)});
+      }catch(erroRede){
+        if(tentativa===0){
+          resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo...';
+          await new Promise(res=>setTimeout(res,8000));
+          continue;
+        }
+        throw erroRede;
+      }
+      const leitura=await lerRespostaChatSegura(r);
+      if(leitura.acordando&&tentativa===0){
+        resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo...';
+        await new Promise(res=>setTimeout(res,8000));
+        continue;
+      }
+      if(leitura.acordando)
+        throw new Error('a casa tá acordando do sono do Render, pai. Espera um pouco e pergunta de novo.');
+      d=leitura.d;
+      if(!r.ok)throw new Error(d.erro||'o chat falhou agora, sem inventar resposta');
+      break;
+    }
+    resposta.textContent=d.resposta||'Sem resposta, sem inventar.';
+    const partes=[];
+    if(foto)partes.push(d.foto_recebida?'👁️ viu a foto':'a foto não entrou (formato/tamanho), ele não viu');
+    if(d.pedacos_usados)partes.push(d.pedacos_usados+' pedaço(s) do armário');
+    if(d.documentos_usados&&d.documentos_usados.length)
+      partes.push('de: '+d.documentos_usados.join(', '));
+    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.imagem?'foto do armário':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':(d.origem_resposta==='foto_armario'?'foto do armário':'ainda sem cérebro ligado aqui')))));
+    if(d.historico_trocas)partes.push('lembrando '+d.historico_trocas+' troca(s)');
+    meta.textContent=partes.join(' · ');
+    mostrarFontesChat(d.pesquisa);
+    if(foto)tirarFotoChat();
+    if(d.imagem&&d.imagem.id){
+      const fotoGuardada=await fetch('/imagem/'+d.imagem.id,{headers:{'x-onix-key':chave}});
+      if(fotoGuardada.ok){img.src=URL.createObjectURL(await fotoGuardada.blob());img.style.display='block';}
+    }
+  }catch(erro){
+    campo.value=pergunta;
+    resposta.textContent='Falha honesta: '+mensagemSimplesChat(erro);
+  }
+}
 </script>
 </body>
 </html>

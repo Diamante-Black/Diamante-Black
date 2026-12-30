@@ -278,3 +278,29 @@ final do livro, segredo barrado, correção virando regra, estado.
 - Prova: `node testes/teste-foto-recado-titulo.js` — 7
   provas locais com a frase exata do print, mais as antigas
   inteiras.
+
+## Casa acordando, sem erro cru (2026-12-30)
+
+- Print do pai: ele pediu "Faca uma pesquisa pra mim onde
+  eu acho um notebook barato" e a tela mostrou erro cru de
+  programacao ("Unexpected token '<', DOCTYPE ... is not
+  valid JSON"): pagina HTML de acordando/erro do Render foi
+  tratada como JSON, na chamada pra Casa e/ou na leitura
+  da resposta do /chat pela tela.
+- Agora os dois lados leem a resposta como texto primeiro
+  e so aceitam JSON de verdade. HTML/502/503/504 (casa
+  acordando) ganha UMA nova tentativa sozinho, depois de
+  espera curta e dentro do teto de 90s da chamada pra
+  Casa; a tela tambem tenta de novo uma vez e avisa
+  "tentando de novo". Sem laco infinito.
+- 400/401 nao repete: nao e sono, e pedido/chave. Erro em
+  JSON com motivo simples da Casa mostra o motivo. Falha
+  final em portugues simples ("a Casa ta acordando do
+  sono do Render, pai. Espera um pouco e pergunta de
+  novo"), sem "Unexpected token", DOCTYPE, stack ou JSON
+  cru na tela. Inventario da Casa com a mesma leitura
+  segura e recado simples na ficha.
+- Prova: `node testes/teste-pesquisa-acordando.js` — 5
+  provas locais (HTML na primeira e resposta certa na
+  segunda, HTML nas duas com falha simples, 401 sem nova
+  tentativa, tela segura), mais as antigas inteiras.

@@ -886,3 +886,153 @@ async function responderChatFotoPai(
   return resultado;
 }
 module.exports = { responderChat: responderChatFotoPai };
+
+// Casa acordando 2026-12-30: prova real no Poco, o pai
+// pediu "Faca uma pesquisa pra mim onde eu acho um notebook
+// barato" e a tela mostrou erro cru de programacao
+// ("Unexpected token '<', DOCTYPE ... is not valid JSON"):
+// pagina HTML de acordando/erro do Render foi tratada como
+// JSON. Agora a resposta da Casa e lida como texto primeiro
+// e so vira JSON se for JSON de verdade; HTML/502/503/
+// timeout de acordar ganha UMA nova tentativa sozinho,
+// depois de espera curta e dentro do teto de 90s, e a
+// falha final e em portugues simples, sem erro cru. Erro
+// 400/401 nao repete: nao e sono, e pedido/chave.
+function erroSimplesCasa(texto) {
+  const limpoTexto = String(texto || "").replace(/\s+/g, " ").trim();
+  if (!limpoTexto || /[<>{}]|unexpected|doctype|json|stack|syntax/i
+      .test(limpoTexto))
+    return null;
+  return limpoTexto.slice(0, 160);
+}
+async function lerRespostaCasa(resposta) {
+  const bruto = await resposta.text().catch(() => "");
+  let dados = null;
+  try { dados = bruto ? JSON.parse(bruto) : {}; }
+  catch { dados = null; }
+  const html = dados === null || /^\s*</.test(bruto);
+  return { dados: dados || {}, html };
+}
+function ehCasaAcordando(status, html) {
+  return html || status === 502 || status === 503 ||
+    status === 504;
+}
+const MSG_CASA_ACORDANDO =
+  "a Casa tá acordando do sono do Render, pai. " +
+  "Espera um pouco e pergunta de novo";
+async function chamarCerebroCasa(pergunta, trechos, nivel, historico, foto) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const caminho = process.env.CASA_CHAT_CAMINHO ||
+    "/cliente/diamante-black/conversar";
+  const esperaTotal = Number(process.env.CASA_CHAT_TIMEOUT_MS) || 90000;
+  const esperaRetry = Number(process.env.CASA_CHAT_RETRY_MS) || 10000;
+  const comeco = Date.now();
+  const corpo = {
+    mensagem: pergunta,
+    nivel,
+    contexto_onix: (trechos || []).slice(0, 6).map((t) => ({
+      titulo: t.titulo, trecho: String(t.trecho || "").slice(0, 2000),
+      ordem: t.ordem, nivel: t.nivel || nivel,
+    })),
+    historico: historicoLimpo(historico),
+  };
+  if (foto) corpo.foto = foto;
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const restante = esperaTotal - (Date.now() - comeco);
+    if (restante <= 0)
+      throw new Error(MSG_CASA_ACORDANDO);
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), restante);
+    try {
+      const resposta = await fetch(base.replace(/\/+$/, "") + caminho, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-diamante-black-key": chave,
+        },
+        body: JSON.stringify(corpo),
+        signal: controle.signal,
+      });
+      const { dados, html } = await lerRespostaCasa(resposta);
+      if (resposta.ok && !html && dados.ok !== false) {
+        if (!dados.resposta)
+          throw new Error("a Casa respondeu sem texto, sem inventar");
+        return dados;
+      }
+      // 500 em JSON com motivo da Casa nao e sono: nao
+      // repete e o motivo simples aparece. Sono e pagina
+      // HTML ou 502/503/504 do Render acordando.
+      const acordando = ehCasaAcordando(resposta.status, html);
+      if (acordando && tentativa === 0 &&
+          Date.now() - comeco + esperaRetry < esperaTotal) {
+        await new Promise((r) => setTimeout(r, esperaRetry));
+        continue;
+      }
+      if (acordando) throw new Error(MSG_CASA_ACORDANDO);
+      if (resposta.status === 401 || resposta.status === 403)
+        throw new Error(
+          "a chave do Diamante Black não foi aceita na Casa");
+      throw new Error(erroSimplesCasa(dados.erro) ||
+        "a Casa recusou o pedido agora, sem inventar resposta");
+    } catch (erro) {
+      if (erro.name === "AbortError")
+        throw new Error("o cerebro nao respondeu a tempo, pai. " +
+          "A Casa pode tá acordando do sono do Render; " +
+          "espera um pouco e pergunta de novo");
+      // Rede caiu no meio (casa acordando pode derrubar a
+      // conexao): uma nova tentativa, igual ao HTML.
+      if (erro instanceof TypeError && tentativa === 0 &&
+          Date.now() - comeco + esperaRetry < esperaTotal) {
+        await new Promise((r) => setTimeout(r, esperaRetry));
+        continue;
+      }
+      if (erro instanceof TypeError)
+        throw new Error(MSG_CASA_ACORDANDO);
+      throw erro;
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
+  throw new Error(MSG_CASA_ACORDANDO);
+}
+// Inventario da Casa com a mesma leitura segura: pagina de
+// acordando vira recado simples na ficha, sem erro cru.
+async function buscarInventarioCasa(nivel) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const espera = Number(process.env.CASA_DOC_TIMEOUT_MS) || 8000;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), espera);
+  try {
+    const resposta = await fetch(
+      base.replace(/\/+$/, "") +
+        "/cliente/diamante-black/documentos?nivel=" +
+        encodeURIComponent(nivel),
+      {
+        headers: {
+          "x-diamante-black-key": chave,
+          "x-diamante-nivel": nivel,
+        },
+        signal: controle.signal,
+      });
+    const { dados, html } = await lerRespostaCasa(resposta);
+    if (!resposta.ok || html)
+      throw new Error(ehCasaAcordando(resposta.status, html)
+        ? "a Casa tá acordando do sono do Render"
+        : "a Casa não respondeu o inventário agora");
+    const lista = Array.isArray(dados) ? dados
+      : (dados.documentos || dados.livros || dados.inventario || []);
+    if (!Array.isArray(lista))
+      throw new Error("a Casa respondeu o inventário sem lista");
+    return lista;
+  } catch (erro) {
+    if (erro.name === "AbortError" || erro instanceof TypeError)
+      throw new Error("a Casa tá acordando do sono do Render");
+    throw erro;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
