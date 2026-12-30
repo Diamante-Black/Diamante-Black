@@ -412,3 +412,24 @@ familia nao puxa so-pai e ligacao so_pai pega, mp3 pula
 avisando, mp4 falso falha honesto, foto do pai/cara/
 contagem intactos, tela com player e limite. Antigas
 inteiras verdes.
+
+Revisao do video 2026-12-30 (arquivos trazidos pelo pai,
+incorporados conferindo o diff inteiro, so as duas
+melhorias, nada escondido):
+- lib/video.js 126 -> 128 linhas: compressor limita
+  largura E altura (force_original_aspect_ratio=decrease,
+  force_divisible_by=2), video em pe tambem encolhe.
+- lib/armario.js 576 -> 581 linhas: video guardado em
+  binario puro no Mongo (campo dados), sem o peso extra
+  do base64; leitura aceita binario novo (Binary .buffer)
+  e base64 antigo; projecoes excluem dados tambem.
+O que a revisao trocou, exatamente: a linha do scale no
+video.js e, no armario.js, a gravacao dados_base64 virou
+dados binario, as duas projecoes ganharam dados: 0 e a
+leitura ganhou o caminho binario mantendo o base64.
+Prova local testes/teste-video-revisao.js 10/10: video em
+pe 720x1280 -> 360x640 (2.999.291 -> 150.203 bytes),
+binario guardado e devolvido igual, Binary do Mongo lido,
+video antigo em base64 continua lendo, ficha sem dados,
+familia nao puxa so-pai. Antigas inteiras verdes. Sem
+variavel nova.

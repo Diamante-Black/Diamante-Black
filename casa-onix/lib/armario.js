@@ -512,7 +512,8 @@ Armario.prototype.guardarVideo = async function (dados) {
     duracao_segundos: dados.duracao_segundos || null,
     impressao_digital: dados.impressao_digital,
     casa_origem: "onix", data_entrada: new Date().toISOString(),
-    estado: "ativo", dados_base64: dados.dados.toString("base64"),
+    estado: "ativo",
+    dados: dados.dados, // binario puro, sem o peso extra do base64
   };
   if (this.db) await this.col("videos").insertOne(video);
   else { if (!this.videos) this.videos = []; this.videos.push(video); }
@@ -523,7 +524,7 @@ Armario.prototype.listarVideos = async function (
   const teto = NIVEIS[nivelQuemPergunta] ?? 0;
   const videos = this.db
     ? await this.col("videos").find({})
-        .project({ dados_base64: 0 }).sort({ _id: -1 })
+        .project({ dados_base64: 0, dados: 0 }).sort({ _id: -1 })
         .limit(Math.min(limite, 50)).toArray()
     : (this.videos || []).slice(-50).reverse();
   return videos.filter((v) => (NIVEIS[v.nivel] ?? 2) <= teto)
@@ -536,8 +537,12 @@ Armario.prototype.obterVideo = async function (
     ? await this.col("videos").findOne({ id })
     : (this.videos || []).find((v) => v.id === id);
   if (!video || (NIVEIS[video.nivel] ?? 2) > teto) return null;
-  return { ficha: fichaVideo(video),
-    dados: Buffer.from(video.dados_base64, "base64") };
+  // Video novo vem em binario (o Mongo devolve Binary, com o
+  // Buffer em .buffer); video antigo continua em base64.
+  const dados = video.dados
+    ? (Buffer.isBuffer(video.dados) ? video.dados : video.dados.buffer)
+    : Buffer.from(video.dados_base64, "base64");
+  return { ficha: fichaVideo(video), dados };
 };
 Armario.prototype.buscarVideo = async function (
   pergunta, nivelQuemPergunta = "so_pai") {
@@ -563,7 +568,7 @@ Armario.prototype.buscarVideo = async function (
   };
   if (this.db) {
     const cursor = this.col("videos").find({})
-      .project({ dados_base64: 0 }).batchSize(50);
+      .project({ dados_base64: 0, dados: 0 }).batchSize(50);
     for await (const video of cursor) avaliar(video);
   } else {
     for (const video of (this.videos || [])) avaliar(video);

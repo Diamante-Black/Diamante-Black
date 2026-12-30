@@ -68,7 +68,9 @@ async function comprimirUmaVez(entrada, largura, qualidade) {
     "onix-video-" + crypto.randomUUID() + ".mp4");
   const { codigo, erroTexto } = await rodarFfmpeg([
     "-y", "-i", entrada,
-    "-vf", "scale='min(" + largura + ",iw)':-2",
+    // Limita largura E altura: video em pe tambem encolhe.
+    "-vf", "scale=w='min(" + largura + ",iw)':h='min(" + largura +
+      ",ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
     "-r", "24", "-threads", "1",
     "-c:v", "libx264", "-preset", "veryfast",
     "-crf", String(qualidade), "-pix_fmt", "yuv420p",
