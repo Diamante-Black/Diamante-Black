@@ -508,3 +508,23 @@ e o painel de grupos neon fica escondido ate entrar.
 Prova local testes/teste-entrada-chave.js 15/15 com
 chave de teste inventada so no teste, e todas as
 suites antigas verdes.
+
+## Marcador atualiza sozinho (2026-12-30, pedido do pai)
+
+Depois de enviar arquivo, o marcador ficou preso na
+contagem antiga no Poco do pai; so atualizava recarregando
+a tela na mao. Conserto so na tela, so acrescentando:
+- Depois de cada acao que muda o banco — enviar arquivo
+  com sucesso, alimentar texto, limpar historico e
+  conversa no chat (historico muda) — a tela chama a
+  mesma funcao do marcador (verMemoria) pra contar de
+  novo sozinho, sem recarregar a pagina.
+- Atualizacao silenciosa: se a contagem falhar, o
+  marcador fica com o numero anterior, sem erro feio e
+  sem quebrar a acao principal. A chamada normal (abrir
+  a tela, entrar) continua avisando a falha honesta.
+- Nada mudou em id, funcao, porta ou comportamento alem
+  disso. Sem variavel nova.
+Prova local testes/teste-marcador-atualiza.js 10/10
+(inclui rodar a funcao da tela com a rede falhando e o
+numero anterior ficando) e todas as suites antigas verdes.

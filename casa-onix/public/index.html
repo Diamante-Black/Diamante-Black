@@ -140,10 +140,14 @@ async function chamar(rota,corpo){
     'x-onix-key':document.getElementById('chave').value},
     body:JSON.stringify(corpo)});
   saida.textContent=JSON.stringify(await r.json(),null,2);
+  return r.ok;
 }
-function alimentar(){chamar('/alimentar',{
-  titulo:document.getElementById('titulo').value,
-  texto:document.getElementById('texto').value,nivel:'so_pai'});}
+async function alimentar(){
+  const ok=await chamar('/alimentar',{
+    titulo:document.getElementById('titulo').value,
+    texto:document.getElementById('texto').value,nivel:'so_pai'});
+  if(ok)verMemoria(true);
+}
 function buscar(){chamar('/buscar',{
   pergunta:document.getElementById('pergunta').value,nivel:'so_pai'});}
 const recadoArquivo=document.getElementById('recado-arquivo');
@@ -184,6 +188,7 @@ async function enviarArquivo(){
     for(const e of resultado.entrou||[])linhas.push('✅ '+(e.recado||e.titulo));
     for(const p of resultado.pulou||[])linhas.push('⏭️ Pulei '+p.nome+': '+p.motivo);
     recadoArquivo.textContent=linhas.join('\n')||'Nada entrou, sem inventar.';
+    verMemoria(true);
   }catch(erro){recadoArquivo.textContent='Falha honesta: '+erro.message;}
 }
 async function mostrarUltimaImagem(){
@@ -237,7 +242,13 @@ async function enviarChat(){
     resposta.textContent='Falha honesta: '+erro.message;
   }
 }
-async function verMemoria(){
+// Atualizar sozinho 2026-12-30 (pedido do pai): depois de
+// enviar arquivo, alimentar texto, limpar historico e
+// conversar no chat, o marcador conta de novo sem recarregar
+// a pagina. Silencioso: se a contagem falhar, o marcador
+// fica com o numero anterior, sem erro feio na tela e sem
+// quebrar a acao principal.
+async function verMemoria(silencioso){
   const texto=document.getElementById('memoria-texto');
   const barra=document.getElementById('memoria-barra');
   try{
@@ -253,7 +264,7 @@ async function verMemoria(){
       mb(d.usado)+' de '+mb(d.limite)+' ('+d.porcento+'%)'+
       (contagens?' · '+contagens:'')+
       (d.modo!=='mongodb'?' · ⚠️ memória de teste':'');
-  }catch(erro){texto.textContent='📊 memória: falha honesta, não contou agora.';}
+  }catch(erro){if(!silencioso)texto.textContent='📊 memória: falha honesta, não contou agora.';}
 }
 verMemoria();
 async function limparHistorico(){
@@ -268,6 +279,7 @@ async function limparHistorico(){
     const d=await r.json();
     if(!r.ok)throw new Error(d.erro||'nao limpou');
     recado.textContent='Histórico limpo ('+(d.apagadas||0)+' troca(s) apagada(s)). Ele lembra das próximas 20.';
+    verMemoria(true);
   }catch(erro){recado.textContent='Falha honesta: '+erro.message;}
 }
 // Visao de foto + pesquisa 2026-12-30: foto escolhida e
@@ -481,6 +493,7 @@ async function enviarChat(){
       const videoGuardado=await fetch('/video/'+d.video.id,{headers:{'x-onix-key':chave}});
       if(videoGuardado.ok){vid.src=URL.createObjectURL(await videoGuardado.blob());vid.style.display='block';}
     }
+    verMemoria(true);
   }catch(erro){
     campo.value=pergunta;
     resposta.textContent='Falha honesta: '+mensagemSimplesChat(erro);
