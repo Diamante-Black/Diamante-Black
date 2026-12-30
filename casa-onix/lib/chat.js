@@ -218,7 +218,9 @@ async function responderChatAjustado(armario, pergunta, nivel = "so_pai", histor
     };
     let falha = null;
     try {
-      const dados = await chamarCerebroCasa(pergunta, [], nivel, historico);
+      const dados = await chamarCerebroCasa(pergunta,
+        [fichaInventarioOnix(docs, escolhidos, querLivros, nivel)],
+        nivel, historico);
       if (dados) return respostaDoCerebro(dados, reserva);
     } catch (erro) { falha = erro.message; }
     const rotulo = querLivros ? "livro(s)" : "documento(s)";
@@ -341,3 +343,38 @@ async function responderChatComHistorico(
   return resultado;
 }
 module.exports = { responderChat: responderChatComHistorico };
+
+// Ficha de inventario na contagem 2026-12-30: prova no Poco
+// mostrou a Casa respondendo so os livros de la (e contando
+// "Regras do oficial" como livro), com Crime e Castigo fora.
+// Antes a contagem mandava contexto_onix vazio, confiando
+// 100% no inventario conjunto da Casa. Agora a ficha do
+// armario do Onix vai como primeiro item do contexto_onix,
+// no formato e nos tetos que a Turquesa ja aceita (ate 6
+// itens de 2.000 caracteres), pra o cerebro receber nosso
+// inventario mesmo se a busca conjunta da Casa falhar.
+function fichaInventarioOnix(docs, escolhidos, querLivros, nivel) {
+  const livros = docs.filter(ehLivro);
+  const outros = docs.filter((d) => !ehLivro(d));
+  const listar = (lista) => {
+    const nomes = lista.map((d) => nomeBonito(d.titulo));
+    let texto = nomes.join("; ");
+    if (texto.length > 700)
+      texto = texto.slice(0, 700) + "... (e mais, lista cortada no teto)";
+    return texto || "nenhum";
+  };
+  const trecho =
+    "Inventario real do armario do Onix (nivel " + nivel + "): " +
+    docs.length + " documento(s) no total, sendo " + livros.length +
+    " livro(s). Livros do armario do Onix: " + listar(livros) +
+    ". Outros documentos do armario do Onix (nao sao livros): " +
+    listar(outros) +
+    ". Na contagem pedida (" + (querLivros ? "livros" : "documentos") +
+    "), o armario do Onix tem " + escolhidos.length +
+    ". Some com os da Casa da Turquesa sem repetir os mesmos; " +
+    "documento de regras nao e livro.";
+  return {
+    titulo: "Inventário do armário do Ônix",
+    trecho: trecho.slice(0, 2000), ordem: 0, nivel,
+  };
+}

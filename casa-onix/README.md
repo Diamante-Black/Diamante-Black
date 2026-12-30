@@ -118,3 +118,20 @@ final do livro, segredo barrado, correção virando regra, estado.
 - Prova: `node testes/teste-historico.js` — 12 provas
   locais, mais as antigas inteiras (casa 9/9, arquivo
   18/18, chat 10/10, ajuste Turquesa 10/10, item4 15/15).
+
+## Ficha de inventário na contagem (2026-12-30)
+
+- Prova no Poco: perguntando quantos livros, a resposta
+  trouxe só os da Casa (e "Regras do oficial" como livro),
+  com Crime e Castigo fora — a contagem mandava
+  `contexto_onix` vazio e confiava 100% no inventário
+  conjunto da Casa.
+- Agora a contagem manda, como primeiro item do
+  `contexto_onix`, a ficha "Inventário do armário do
+  Ônix": total de documentos, total de livros, nomes dos
+  livros e dos outros documentos no nível pedido, com o
+  aviso de somar com os da Casa sem repetir e de que
+  documento de regras não é livro. Formato e tetos da
+  Turquesa intactos (até 6 itens de 2.000 caracteres).
+- Prova: `node testes/teste-inventario.js` — 7 provas
+  locais, mais as antigas inteiras.
