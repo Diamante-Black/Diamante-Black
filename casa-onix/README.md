@@ -528,3 +528,39 @@ a tela na mao. Conserto so na tela, so acrescentando:
 Prova local testes/teste-marcador-atualiza.js 10/10
 (inclui rodar a funcao da tela com a rede falhando e o
 numero anterior ficando) e todas as suites antigas verdes.
+
+## Guardar foto/video pelo chat (2026-12-30, pedido do pai)
+
+Igual aqui na conversa com o Onix: no chat da casa, ele
+manda imagem ou video curto junto da mensagem e, pedindo
+do jeito dele ("guarda essa foto", "salva esse video ai"),
+o Diamante Black guarda no armario de verdade e confirma
+na resposta com o titulo.
+- Foto pedindo pra guardar: guarda comprimida como no
+  enviar arquivo (sharp, largura 1200), nivel so-pai,
+  etiquetas foto+chat, titulo tirado do pedido ("com nome
+  X") ou nome simples com data/hora. Ele ainda ve a foto
+  e responde pelo caminho de sempre.
+- Foto sem pedir: continua so pra ele ver e responder,
+  nao entra no Mongo.
+- Anexo do chat aceita video curto (rotulo curto: "Foto
+  ou video pra ele ver"). Video sobe em fatias pra espera
+  (disco temporario) e guarda pelo compressor
+  lib/video.js, mesmos tetos do enviar arquivo: ate
+  5 minutos, entrada ate 200 MB, guardado ate 10 MB.
+  Guardado, devolve o player na resposta.
+- Video sem pedir: ele reconhece honesto (nome e tamanho,
+  sem fingir que assistiu inteiro), nao guarda, e o video
+  fica pendente 30 minutos na espera; um "guarda" na
+  mensagem seguinte guarda de verdade.
+- Teto estourado ou falha: recado simples e honesto, sem
+  fingir que guardou. Historico so com a marca
+  [foto]/[video], sem midia repetida nele. Marcador
+  atualiza depois de guardar pelo chat. Sem variavel nova.
+Prova local testes/teste-guardar-chat.js 12/12 (foto e
+video reais gerados local) e todas as suites antigas
+verdes. Assercao ajustada, dita exatamente:
+teste-marcador-atualiza exigia exatamente 4 chamadas
+silenciosas do marcador; a nova versao do enviarChat
+tambem atualiza (5), entao a prova agora exige pelo
+menos as 4 acoes de sempre.

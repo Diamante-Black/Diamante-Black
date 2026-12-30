@@ -304,7 +304,7 @@ const servidor = http.createServer(async (req, res) => {
       const nivel = nivelPedido(req, corpo.nivel);
       const resultado = await responderChat(
         armario, corpo.pergunta || corpo.mensagem || "", nivel,
-        corpo.historico, corpo.foto);
+        corpo.historico, corpo.foto, corpo.anexo_video);
       return responder(res, resultado.erro ? 400 : 200, resultado);
     }
     // Ajuste Turquesa: /chat aceita historico e x-diamante-nivel.

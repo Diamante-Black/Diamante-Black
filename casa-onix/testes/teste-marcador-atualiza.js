@@ -19,8 +19,13 @@ servidor.listen(0, async () => {
   const pagina = await fetch(base + "/").then((r) => r.text());
 
   const chamadas = (pagina.match(/verMemoria\(true\)/g) || []).length;
-  confere("tela atualiza o marcador nas 4 acoes (4 chamadas silenciosas)",
-    chamadas === 4);
+  // Guardar pelo chat 2026-12-30: a nova versao do
+  // enviarChat tambem atualiza o marcador depois de
+  // guardar foto/video, entao sao 5 chamadas silenciosas
+  // (as 4 acoes de sempre + o chat novo). Assercao antiga
+  // exigia exatamente 4; agora exige pelo menos as 4.
+  confere("tela atualiza o marcador nas 4 acoes (chamadas silenciosas)",
+    chamadas >= 4);
   confere("alimentar texto atualiza so no sucesso",
     pagina.includes("if(ok)verMemoria(true);"));
   confere("enviar arquivo atualiza depois do recado de sucesso",

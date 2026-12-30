@@ -383,3 +383,38 @@ async function processarArquivo(armario, caminho, nome, opcoes = {}, dentroZip =
 }
 
 module.exports = { FATIA_BYTES, iniciarUpload, receberFatia, finalizarUpload, menor };
+
+// Guardar pelo chat 2026-12-30 (pedido do pai): o chat
+// reaproveita o mesmo caminho do enviar arquivo. Foto do
+// chat guarda comprimida igual imagem solta; video do chat
+// sobe em fatias pra area de espera (disco temporario) e so
+// entra no armario se o pai pedir pra guardar na conversa.
+// Sem pedir, a espera e descartada ou fica pendente por
+// pouco tempo pra ele confirmar, sem entrar no Mongo.
+function infoUpload(id) {
+  const envio = envios.get(id);
+  if (!envio) return null;
+  return { nome: envio.nome, tamanho: envio.tamanho,
+    recebido: envio.recebido };
+}
+function descartarUpload(id) {
+  const envio = envios.get(id);
+  if (!envio) return false;
+  fs.rmSync(envio.caminho, { force: true });
+  envios.delete(id);
+  return true;
+}
+async function finalizarUploadChat(armario, id, opcoes = {}) {
+  const envio = envios.get(id);
+  if (!envio) return { erro: "envio nao existe, comeca de novo", codigo: 404 };
+  if (opcoes.titulo) envio.titulo = String(opcoes.titulo).slice(0, 120);
+  if (Array.isArray(opcoes.etiquetas) && opcoes.etiquetas.length)
+    envio.etiquetas = opcoes.etiquetas.slice(0, 12)
+      .map((e) => String(e).slice(0, 120));
+  return finalizarUpload(armario, id);
+}
+module.exports = {
+  ...module.exports,
+  guardarImagemComprimida, infoUpload, descartarUpload,
+  finalizarUploadChat,
+};

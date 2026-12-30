@@ -1149,3 +1149,237 @@ async function responderChatVideo(
   return resultado;
 }
 module.exports = { responderChat: responderChatVideo };
+
+// Guardar foto/video pelo chat 2026-12-30 (pedido do pai,
+// igual aqui na conversa com o Onix): ele manda imagem ou
+// video curto junto da mensagem e, pedindo do jeito dele
+// ("guarda essa foto", "salva esse video ai"), o Diamante
+// Black guarda no armario de verdade e confirma com o
+// titulo. Foto guarda comprimida como no enviar arquivo;
+// video sobe em fatias pra espera e guarda pelo compressor
+// lib/video.js, com os mesmos tetos (5 min, 200 MB de
+// entrada, 10 MB guardado). Sem pedir pra guardar, foto
+// continua so pra ele ver e responder, sem entrar no
+// Mongo; video sem pedir e reconhecido honesto, sem fingir
+// que assistiu, e fica pendente 30 min pra ele confirmar
+// com um "guarda" na mensagem seguinte. Nivel so-pai,
+// etiqueta foto/video + chat. Historico so com a marca
+// [foto]/[video], sem midia repetida guardada nele.
+const {
+  guardarImagemComprimida, infoUpload, descartarUpload,
+  finalizarUploadChat,
+} = require("./arquivo");
+
+function ehPedidoGuardar(pergunta) {
+  const p = limpo(pergunta);
+  return /\b(guarda|guardar|guardado|salva|salvar|arquiva|arquivar|grava|gravar)\b/.test(p) ||
+    /\b(poe|coloca|bota|joga|manda) (isso |essa |esse )?(no|pro|para o) armario\b/.test(p) ||
+    /\bdeixa guardad[oa]\b/.test(p);
+}
+function tituloDoPedido(pergunta, tipo) {
+  const texto = String(pergunta || "").trim();
+  const achado = texto.match(
+    /(?:com (?:o )?nome|chama(?:ndo)?(?: de)?|t[íi]tulo(?: de|:)?|nome de)\s+["']?([^"'.!?]{2,80})/i);
+  if (achado) {
+    const nome = achado[1].replace(/\s+/g, " ").trim()
+      .replace(/^(de|do|da)\s+/i, "");
+    if (nome) return nome.slice(0, 120);
+  }
+  const agora = new Date();
+  const dia = String(agora.getDate()).padStart(2, "0") + "/" +
+    String(agora.getMonth() + 1).padStart(2, "0");
+  const hora = String(agora.getHours()).padStart(2, "0") + ":" +
+    String(agora.getMinutes()).padStart(2, "0");
+  return (tipo === "video" ? "Vídeo do chat " : "Foto do chat ") +
+    dia + " " + hora;
+}
+async function registrarTrocaAnexo(armario, resultado, pergunta,
+    nivel, marca) {
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: marca + " " + (pergunta || ""),
+      resposta: resultado.resposta, nivel,
+      origem: resultado.origem_resposta,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+
+// Video pendente por nivel: espera em disco temporario,
+// fora do Mongo, ate o pai confirmar ou vencer 30 min.
+const videosPendentes = new Map();
+function guardarPendente(nivel, uploadId, nome) {
+  const antigo = videosPendentes.get(nivel);
+  if (antigo && antigo.upload_id !== uploadId)
+    descartarUpload(antigo.upload_id);
+  videosPendentes.set(nivel, {
+    upload_id: uploadId, nome, quando: Date.now(),
+  });
+}
+function pegarPendente(nivel) {
+  const pendente = videosPendentes.get(nivel);
+  if (!pendente) return null;
+  if (Date.now() - pendente.quando > 30 * 60 * 1000) {
+    descartarUpload(pendente.upload_id);
+    videosPendentes.delete(nivel);
+    return null;
+  }
+  return pendente;
+}
+async function guardarVideoDoChat(armario, uploadId, pergunta, nivel) {
+  const info = infoUpload(uploadId);
+  if (!info) return {
+    resposta: "Esse vídeo não chegou inteiro aqui, pai, " +
+      "então não guardei nada. Manda de novo falando " +
+      "\"guarda esse vídeo\" que eu guardo de verdade.",
+    cerebro_ligado: false, origem_resposta: "video_chat_falhou",
+    pedacos_usados: 0, documentos_usados: [],
+  };
+  const titulo = tituloDoPedido(pergunta, "video");
+  let resultado;
+  try {
+    resultado = await finalizarUploadChat(armario, uploadId, {
+      titulo, etiquetas: ["video", "chat"],
+    });
+  } catch (erro) {
+    resultado = { erro: erro.message };
+  }
+  const entrou = resultado && Array.isArray(resultado.entrou)
+    ? resultado.entrou.find((e) => e.tipo === "video") : null;
+  if (!entrou) {
+    const motivo = (resultado && resultado.pulou &&
+      resultado.pulou[0] && resultado.pulou[0].motivo) ||
+      (resultado && resultado.erro) || "falha sem detalhe";
+    return {
+      resposta: "Não consegui guardar esse vídeo, pai, " +
+        "sem fingir: " + motivo,
+      cerebro_ligado: false, origem_resposta: "video_chat_falhou",
+      pedacos_usados: 0, documentos_usados: [],
+    };
+  }
+  return {
+    resposta: "Guardei no armário, pai. 🎬 \"" + entrou.titulo +
+      "\" tá guardado comprimido (" + entrou.tamanho_antes +
+      " -> " + entrou.tamanho_depois + " bytes, " +
+      entrou.duracao_segundos + "s)" +
+      (entrou.duplicado ? ", já estava lá e reconheci o duplicado" : "") +
+      ". Tá aí embaixo, aperta o play. Quando quiser, pede " +
+      "\"manda o vídeo\" com o nome que eu devolvo.",
+    cerebro_ligado: false, origem_resposta: "video_guardado_chat",
+    pedacos_usados: 0, documentos_usados: [entrou.titulo],
+    video: { id: entrou.video_id, titulo: entrou.titulo },
+    guardado: { tipo: "video", id: entrou.video_id,
+      titulo: entrou.titulo },
+  };
+}
+async function responderChatGuardarAnexo(
+  armario, pergunta, nivel = "so_pai", historicoPassado,
+  fotoBruta, anexoVideo) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (texto && SEGREDO.test(texto))
+    return { erro: "segredo nao vai no chat nem para o cerebro" };
+  const pediuGuardar = !!texto && ehPedidoGuardar(texto);
+
+  // Video anexado nesta mensagem.
+  if (anexoVideo && anexoVideo.upload_id) {
+    if (pediuGuardar) {
+      const resultado = await guardarVideoDoChat(
+        armario, anexoVideo.upload_id, texto, nivel);
+      if (videosPendentes.get(nivel) &&
+          videosPendentes.get(nivel).upload_id === anexoVideo.upload_id)
+        videosPendentes.delete(nivel);
+      return registrarTrocaAnexo(
+        armario, resultado, texto, nivel, "[video]");
+    }
+    const info = infoUpload(anexoVideo.upload_id);
+    if (!info) return registrarTrocaAnexo(armario, {
+      resposta: "Esse vídeo não chegou inteiro aqui, pai. " +
+        "Manda de novo que eu recebo direito.",
+      cerebro_ligado: false, origem_resposta: "video_chat_falhou",
+      pedacos_usados: 0, documentos_usados: [],
+    }, texto, nivel, "[video]");
+    guardarPendente(nivel, anexoVideo.upload_id, info.nome);
+    const mb = (info.recebido / (1024 * 1024)).toFixed(1)
+      .replace(".", ",");
+    return registrarTrocaAnexo(armario, {
+      resposta: "Recebi o vídeo \"" + info.nome + "\" (" + mb +
+        " MB), pai. 🎬 Não assisti ele inteiro aqui, sem " +
+        "fingir, e ainda não guardei no armário. Quer que " +
+        "eu guarde? Responde \"guarda\" que eu comprimo e " +
+        "guardo de verdade.",
+      cerebro_ligado: false, origem_resposta: "video_recebido_chat",
+      pedacos_usados: 0, documentos_usados: [],
+      video_recebido: { nome: info.nome, bytes: info.recebido },
+    }, texto, nivel, "[video]");
+  }
+
+  // Confirmacao depois: "guarda" sem anexo, com video
+  // pendente esperando na area de espera.
+  if (pediuGuardar && !fotoBruta) {
+    const pendente = pegarPendente(nivel);
+    if (pendente) {
+      videosPendentes.delete(nivel);
+      const resultado = await guardarVideoDoChat(
+        armario, pendente.upload_id, texto, nivel);
+      return registrarTrocaAnexo(
+        armario, resultado, texto, nivel, "[video]");
+    }
+    if (/\b(foto|imagem|video)\b/.test(limpo(texto))) {
+      return registrarTrocaAnexo(armario, {
+        resposta: "Manda a foto ou o vídeo junto da mensagem " +
+          "falando \"guarda essa foto\" ou \"guarda esse " +
+          "vídeo\", pai, que eu guardo na hora. Sem o anexo " +
+          "junto eu não tenho o que guardar, sem inventar.",
+        cerebro_ligado: false, origem_resposta: "guardar_sem_anexo",
+        pedacos_usados: 0, documentos_usados: [],
+      }, texto, nivel, "[chat]");
+    }
+  }
+
+  // Foto anexada pedindo pra guardar: guarda comprimida e
+  // ainda deixa ele ver/responder pelo caminho de sempre.
+  if (fotoBruta && pediuGuardar) {
+    const validacao = validarFoto(fotoBruta);
+    if (validacao && validacao.erro) return { erro: validacao.erro };
+    const titulo = tituloDoPedido(texto, "foto");
+    let guardada = null, falhaGuardar = null;
+    try {
+      const dados = Buffer.from(
+        String(fotoBruta).split(",")[1] || "", "base64");
+      const r = await guardarImagemComprimida(armario, dados, {
+        titulo, titulo_dado: titulo, fonte: "chat",
+        etiquetas: ["foto", "chat"], origem: "chat",
+        tamanho_antes: dados.length,
+      });
+      guardada = r;
+    } catch (erro) { falhaGuardar = erro.message; }
+    const resultado = await responderChatVideo(
+      armario, pergunta, nivel, historicoPassado, fotoBruta);
+    if (resultado.erro) return resultado;
+    if (guardada) {
+      resultado.resposta += "\n\nGuardei no armário, pai. 📸 \"" +
+        guardada.imagem.titulo + "\" tá guardada comprimida (" +
+        guardada.tamanho_depois + " bytes)" +
+        (guardada.duplicado
+          ? ", já estava lá e reconheci o duplicado" : "") +
+        ". Quando quiser, pede a foto pelo nome que eu devolvo.";
+      resultado.guardado = { tipo: "foto",
+        id: guardada.imagem.id, titulo: guardada.imagem.titulo };
+      resultado.imagem = { id: guardada.imagem.id,
+        titulo: guardada.imagem.titulo };
+    } else {
+      resultado.resposta += "\n\nNão consegui guardar essa " +
+        "foto, pai, sem fingir: " + falhaGuardar;
+    }
+    return resultado;
+  }
+
+  return responderChatVideo(
+    armario, pergunta, nivel, historicoPassado, fotoBruta);
+}
+module.exports = { responderChat: responderChatGuardarAnexo };

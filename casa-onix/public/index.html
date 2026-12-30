@@ -91,8 +91,8 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <section class="grupo">
 <h2>💬 Chat — converse com Diamante Black</h2>
 <textarea id="chat-pergunta" rows="3" placeholder="Pergunta pro Diamante Black"></textarea>
-<label for="chat-foto">📷 Foto pra ele ver</label>
-<input id="chat-foto" type="file" accept="image/*" onchange="escolherFotoChat()">
+<label for="chat-foto">📸 Foto ou vídeo pra ele ver</label>
+<input id="chat-foto" type="file" accept="image/*,video/*,.mp4,.webm,.mov,.m4v" onchange="escolherFotoChat()">
 <img id="chat-foto-previa" alt="Foto escolhida pra ele ver">
 <button class="discreto" id="chat-foto-tirar" onclick="tirarFotoChat()" style="display:none">Tirar a foto</button>
 <button onclick="enviarChat()">Perguntar</button>
@@ -563,6 +563,146 @@ function apagarChave(){sair();}
     mostrarEntrada('A casa tá acordando, pai. Espera um pouco e tenta de novo.');
   }
 })();
+</script>
+<script>
+// Guardar foto/video pelo chat 2026-12-30 (pedido do pai):
+// o anexo do chat aceita video curto tambem. Video sobe em
+// fatias pra espera e vai junto da mensagem; so entra no
+// armario se ele pedir pra guardar na conversa. Foto segue
+// comprimida no navegador como antes.
+let videoChatArquivo=null;
+async function escolherFotoChat(){
+  const campo=document.getElementById('chat-foto');
+  const arquivo=campo.files[0];
+  const previa=document.getElementById('chat-foto-previa');
+  const tirar=document.getElementById('chat-foto-tirar');
+  const resposta=document.getElementById('chat-resposta');
+  const vid=document.getElementById('chat-video');
+  if(!arquivo)return;
+  const ehVideo=/^video\//.test(arquivo.type||'')||
+    /\.(mp4|webm|mov|m4v)$/i.test(arquivo.name||'');
+  if(ehVideo){
+    fotoChatDataUri='';previa.style.display='none';
+    videoChatArquivo=arquivo;
+    vid.src=URL.createObjectURL(arquivo);
+    vid.style.display='block';
+    tirar.style.display='block';tirar.textContent='Tirar o vídeo';
+    return;
+  }
+  videoChatArquivo=null;
+  try{
+    fotoChatDataUri=await comprimirFotoChat(arquivo);
+    previa.src=fotoChatDataUri;previa.style.display='block';
+    tirar.style.display='block';tirar.textContent='Tirar a foto';
+  }catch(erro){
+    fotoChatDataUri='';campo.value='';
+    previa.style.display='none';tirar.style.display='none';
+    resposta.textContent='Falha honesta: nao consegui preparar essa foto ('+erro.message+')';
+  }
+}
+function tirarFotoChat(){
+  fotoChatDataUri='';videoChatArquivo=null;
+  document.getElementById('chat-foto').value='';
+  document.getElementById('chat-foto-previa').style.display='none';
+  document.getElementById('chat-foto-tirar').style.display='none';
+}
+async function subirVideoChat(chave,resposta){
+  const arquivo=videoChatArquivo;
+  const inicio=await fetch('/arquivo/iniciar',{method:'POST',headers:{
+    'content-type':'application/json','x-onix-key':chave},
+    body:JSON.stringify({nome:arquivo.name,tamanho:arquivo.size,
+      titulo:'',etiquetas:['video','chat']})});
+  const dadosInicio=await inicio.json();
+  if(!inicio.ok)throw new Error(dadosInicio.erro||'o vídeo não começou a subir');
+  const fatia=dadosInicio.fatia_bytes||393216;
+  const total=Math.max(1,Math.ceil(arquivo.size/fatia));
+  for(let n=0;n<total;n++){
+    const r=await fetch('/arquivo/fatia',{method:'POST',headers:{
+      'x-onix-key':chave,'x-upload-id':dadosInicio.upload_id,
+      'x-fatia-numero':String(n)},
+      body:arquivo.slice(n*fatia,(n+1)*fatia)});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.erro||'uma fatia do vídeo falhou');
+    resposta.textContent='Enviando o vídeo: fatia '+(n+1)+' de '+total+'...';
+  }
+  return {upload_id:dadosInicio.upload_id,nome:arquivo.name};
+}
+async function enviarChat(){
+  const campo=document.getElementById('chat-pergunta');
+  const pergunta=campo.value.trim();
+  const chave=document.getElementById('chave').value;
+  const resposta=document.getElementById('chat-resposta');
+  const meta=document.getElementById('chat-meta');
+  const img=document.getElementById('chat-imagem');
+  const foto=fotoChatDataUri;
+  const temVideo=!!videoChatArquivo;
+  if(!pergunta&&!foto&&!temVideo){resposta.textContent='Escreve a pergunta ou escolhe uma foto ou vídeo primeiro';return;}
+  if(!chave){resposta.textContent='Cola e salva a chave primeiro';return;}
+  campo.value='';
+  const querPesquisa=/pesquisa|busca no google|noticia de hoje|preco atual|cotacao|placar/i.test(pergunta);
+  resposta.textContent=temVideo?'Enviando o vídeo...':(foto?'Olhando a foto...':(querPesquisa?'Pesquisando na internet...':'Procurando no armário...'));
+  meta.textContent='';img.style.display='none';
+  const vid=document.getElementById('chat-video');
+  if(!temVideo){vid.style.display='none';vid.removeAttribute('src');}
+  document.getElementById('chat-fontes').textContent='';
+  try{
+    const corpo={pergunta:pergunta,nivel:'so_pai'};
+    if(foto)corpo.foto=foto;
+    if(temVideo)corpo.anexo_video=await subirVideoChat(chave,resposta);
+    if(temVideo)resposta.textContent='Vídeo chegou, ele tá vendo o pedido...';
+    let d=null;
+    for(let tentativa=0;tentativa<3;tentativa++){
+      let r=null;
+      try{
+        r=await fetch('/chat',{method:'POST',headers:{
+          'content-type':'application/json','x-onix-key':chave},
+          body:JSON.stringify(corpo)});
+      }catch(erroRede){
+        if(tentativa<2&&!temVideo){
+          resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo ('+(tentativa+2)+' de 3)...';
+          await new Promise(res=>setTimeout(res,tentativa===0?5000:15000));
+          continue;
+        }
+        throw erroRede;
+      }
+      const leitura=await lerRespostaChatSegura(r);
+      if(leitura.acordando&&tentativa<2&&!temVideo){
+        resposta.textContent='A casa tá acordando do sono do Render, pai. Tentando de novo ('+(tentativa+2)+' de 3)...';
+        await new Promise(res=>setTimeout(res,tentativa===0?5000:15000));
+        continue;
+      }
+      if(leitura.acordando&&!(leitura.d&&leitura.d.erro))
+        throw new Error('a casa tá acordando do sono do Render, pai. Espera um pouco e pergunta de novo.');
+      d=leitura.d;
+      if(!r.ok)throw new Error(d.erro||'o chat falhou agora, sem inventar resposta');
+      break;
+    }
+    resposta.textContent=d.resposta||'Sem resposta, sem inventar.';
+    const partes=[];
+    if(foto)partes.push(d.foto_recebida?'👁️ viu a foto':'a foto não entrou (formato/tamanho), ele não viu');
+    if(d.guardado)partes.push('💾 guardado no armário: '+d.guardado.titulo);
+    if(d.pedacos_usados)partes.push(d.pedacos_usados+' pedaço(s) do armário');
+    if(d.documentos_usados&&d.documentos_usados.length)
+      partes.push('de: '+d.documentos_usados.join(', '));
+    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='video_guardado_chat'?'🎬 vídeo guardado pelo chat':(d.origem_resposta==='video_armario'?'🎬 vídeo do armário':(d.origem_resposta==='cara_diamante_black'?'cara do Diamante Black':(d.imagem?'foto do armário':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':(d.origem_resposta==='foto_armario'?'foto do armário':'ainda sem cérebro ligado aqui'))))))));
+    if(d.historico_trocas)partes.push('lembrando '+d.historico_trocas+' troca(s)');
+    meta.textContent=partes.join(' · ');
+    mostrarFontesChat(d.pesquisa);
+    if(foto||temVideo)tirarFotoChat();
+    if(d.imagem&&(d.imagem.id||d.imagem.url)){
+      const fotoGuardada=await fetch(d.imagem.url||('/imagem/'+d.imagem.id),{headers:{'x-onix-key':chave}});
+      if(fotoGuardada.ok){img.src=URL.createObjectURL(await fotoGuardada.blob());img.style.display='block';}
+    }
+    if(d.video&&d.video.id){
+      const videoGuardado=await fetch('/video/'+d.video.id,{headers:{'x-onix-key':chave}});
+      if(videoGuardado.ok){vid.src=URL.createObjectURL(await videoGuardado.blob());vid.style.display='block';}
+    }
+    verMemoria(true);
+  }catch(erro){
+    campo.value=pergunta;
+    resposta.textContent='Falha honesta: '+mensagemSimplesChat(erro);
+  }
+}
 </script>
 </body>
 </html>
