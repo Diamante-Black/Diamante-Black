@@ -406,6 +406,20 @@ const servidor = http.createServer(async (req, res) => {
       const nivel = nivelPedido(req, corpo.nivel);
       return responder(res, 200, await armario.limparHistoricoChat(nivel));
     }
+    // Bibliotecario Gemini 2026-12-30: porta admin de
+    // teste, chama a Gemini de verdade com a variavel
+    // GEMINI_API_KEY do Render e responde so ok/erro
+    // simples. Sem variavel: honesto "sem chave".
+    // Valor da chave nunca aparece na resposta/log.
+    if (req.method === "GET" &&
+        url.pathname === "/bibliotecario/teste") {
+      if (!ehAdmin(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const bibliotecario = require("./lib/bibliotecario");
+      const r = await bibliotecario
+        .testarBibliotecarioGemini();
+      return responder(res, 200, r);
+    }
     // WhatsApp 2026-12-30: portas so admin, QR nunca
     // publico. Salvar numeros, ver status/QR, gerar QR e
     // desparear. Sessao e numeros moram no Mongo.

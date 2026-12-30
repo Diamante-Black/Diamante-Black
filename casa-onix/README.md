@@ -839,3 +839,52 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   (CASA_TURQUESA_URL e DIAMANTE_BLACK_KEY).
 - Prova: testes/teste-bibliotecario.js, 5/5, e
   todas as suites antigas verdes.
+
+## Conteudo de livro de verdade (2026-12-30)
+
+Reclamacao do pai: "nao pega nada que pedir la, nem a
+primeira pagina". Causa provada com os PDFs reais: a
+busca antiga pontuava palavra do titulo igual pra todo
+pedaco e palavra generica ("final", "primeira",
+"manda") mandava no resultado. Agora o bibliotecario
+(lib/bibliotecario.js) identifica o livro pedido
+(titulo/autor/personagem), entende a intencao
+(primeira pagina/comeco = pedacos de ordem menor;
+final = ordem maior; resumo = comeco+meio+fim;
+trecho/personagem/tema = frequencia no texto) e leva
+os trechos certos no contexto_onix pro cerebro, no
+chat e no WhatsApp, com instrucao de responder usando
+eles. Cerebro falhou: fallback organizado com os
+trechos. Livro so na Turquesa: chama a Casa sem fingir
+trecho daqui; livro conhecido fora do inventario nunca
+busca em outro livro. Prova local com a casa de
+verdade subindo aqui e os PDFs reais do pai (Pequeno
+Principe, Dom Quixote, Sonho, Crime): primeira pagina,
+final, Raskolnikov, Sancho, raposa, genero e contagem
+respondendo do pedaco gravado. Novo
+testes/teste-conteudo-livro.js (11/11); 37 suites
+verdes. Grupo continua desligado.
+
+## Ponte RAG + bibliotecario Gemini (2026-12-30)
+
+- PDF novo guarda cada pedaco com numero de pagina;
+  ficha guarda total_paginas e paginas_marcadas.
+  Reenvio do mesmo PDF antigo regrava os pedacos com
+  pagina, sem duplicar o livro.
+- Pedido de pagina/trecho/pagina toda do jeito do pai
+  entrega o pedaco certo do Mongo com nome do livro,
+  sem cerebro chutar; pagina inexistente responde
+  honesto com o total; livro antigo sem marca avisa e
+  pede reenvio pela aba Arquivo.
+- Pergunta de conteudo leva 5 pedacos de ate 2000
+  letras pro cerebro, tambem no WhatsApp privado, com
+  instrucao de responder usando os trechos sem inventar.
+- Bibliotecario Gemini le so a variavel GEMINI_API_KEY
+  do Render (nunca valor em codigo/chat). Porta admin
+  GET /bibliotecario/teste chama a Gemini de verdade e
+  responde ok/erro simples; sem variavel, "sem chave";
+  sem chave admin, 401.
+- Prova com PDFs reais do pai: teste-ponte-rag-pagina
+  15/15 (pagina 5 e 50 certas, 250/87 honesto, pagina
+  toda, qualquer livro pagina 5, raposa, antigo sem
+  marca, reenvio, Gemini sem variavel).

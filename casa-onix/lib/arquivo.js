@@ -662,3 +662,210 @@ async function finalizarUpload(armario, id) {
 module.exports = { FATIA_BYTES, iniciarUpload, receberFatia,
   finalizarUpload, menor, guardarImagemComprimida,
   infoUpload, descartarUpload, finalizarUploadChat };
+
+// Ponte RAG de verdade (2026-12-30): PDF novo guarda
+// cada pedaco com o numero da pagina. Livro antigo sem
+// pagina marcada, reenviado igual (mesma impressao):
+// os pedacos sao regravados COM pagina, exato do PDF,
+// sem duplicar o livro no armario. So acrescentando.
+async function guardarTextoComPaginas(armario, caminho,
+    nome, opcoes, textosPaginas) {
+  const titulo = (opcoes.titulo || nome).slice(0, 120);
+  const textoInteiro = textosPaginas.filter(Boolean)
+    .join("\n\n");
+  const digital = crypto.createHash("sha256")
+    .update(textoInteiro).digest("hex");
+  const existente = await armario.documentoPorImpressao(digital);
+  if (existente && existente.paginas_marcadas &&
+      existente.quantidade_pedacos > 0) {
+    const gravados = await armario
+      .contarPedacosDocumento(existente.id);
+    if (gravados > 0)
+      return { nome, tipo: "texto", titulo: existente.titulo,
+        duplicado: true, pedacos: gravados,
+        paginas: existente.total_paginas,
+        recado: "duplicado reconhecido, ja estava no " +
+          "armario com paginas marcadas e " + gravados +
+          " pedacos gravados" };
+  }
+  if (SEGREDO_DE_VERDADE.test(
+      titulo + " " + nome + " " + textoInteiro.slice(0, 4000)))
+    return { nome, tipo: "texto", titulo,
+      erro: "segredo nao entra no armario" };
+  const remarcando = !!(existente &&
+    existente.quantidade_pedacos > 0);
+  if (existente && !existente.quantidade_pedacos)
+    await armario.removerDocumento(existente.id);
+  const doc = remarcando
+    ? { id: existente.id, titulo: existente.titulo,
+        nivel: existente.nivel, quantidade_pedacos: 0 }
+    : armario.novoDocumentoArquivo({
+        titulo, fonte: nome, nivel: "so_pai",
+        etiquetas: opcoes.etiquetas || [],
+        impressao_digital: digital,
+      });
+  if (remarcando)
+    await armario.apagarPedacosDocumento(doc.id);
+  let lote = [], totalCaracteres = 0;
+  try {
+    for (let n = 0; n < textosPaginas.length; n++) {
+      const textoPagina = String(textosPaginas[n] || "");
+      totalCaracteres += textoPagina.length;
+      for (let i = 0; i < textoPagina.length; i += 2000) {
+        lote.push({ texto: textoPagina.slice(i, i + 2000),
+          pagina: n + 1 });
+        if (lote.length >= 50) {
+          await armario.guardarPedacosComPagina(doc, lote);
+          lote = [];
+        }
+      }
+    }
+    if (lote.length)
+      await armario.guardarPedacosComPagina(doc, lote);
+  } catch (erro) {
+    await armario.apagarPedacosDocumento(doc.id)
+      .catch(() => {});
+    throw erroMongoCheio(erro);
+  }
+  if (!totalCaracteres || !doc.quantidade_pedacos) {
+    await armario.apagarPedacosDocumento(doc.id)
+      .catch(() => {});
+    return { nome, tipo: "texto", titulo,
+      erro: "PDF sem texto, nada gravado" };
+  }
+  doc.total_caracteres = totalCaracteres;
+  doc.total_paginas = textosPaginas.length;
+  doc.paginas_marcadas = true;
+  if (remarcando) {
+    await armario.atualizarDocumento(doc.id, {
+      quantidade_pedacos: doc.quantidade_pedacos,
+      total_caracteres: totalCaracteres,
+      total_paginas: textosPaginas.length,
+      paginas_marcadas: true,
+    });
+  } else {
+    await armario.registrarDocumento(doc);
+  }
+  const pedacosGravados = await armario
+    .contarPedacosDocumento(doc.id);
+  if (pedacosGravados !== doc.quantidade_pedacos) {
+    await armario.apagarPedacosDocumento(doc.id)
+      .catch(() => {});
+    if (!remarcando)
+      await armario.removerDocumento(doc.id).catch(() => {});
+    return { nome, tipo: "texto", titulo,
+      erro: "nao conferiu gravado no banco (pedacos " +
+        pedacosGravados + " de " + doc.quantidade_pedacos +
+        "), nada dado como guardado" };
+  }
+  return { nome, tipo: "texto", titulo: doc.titulo,
+    duplicado: false, pedacos: pedacosGravados,
+    caracteres: totalCaracteres,
+    paginas: textosPaginas.length, documento_id: doc.id,
+    recado: doc.titulo + ": " + pedacosGravados +
+      " pedacos gravados e conferidos, " +
+      textosPaginas.length + " paginas marcadas, " +
+      "inteiro, sem corte" +
+      (remarcando
+        ? " (reenvio marcou as paginas do livro antigo)"
+        : "") };
+}
+// processarPdf com pagina marcada (redefinicao vence):
+// igual ao de cima, mas o texto entra pagina por pagina
+// em vez de juntado sem numero.
+async function processarPdf(armario, caminho, nome, opcoes) {
+  const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
+  pdfjs.GlobalWorkerOptions.workerSrc =
+    require.resolve("pdfjs-dist/legacy/build/pdf.worker.js");
+  const { createCanvas, DOMMatrix, ImageData, Path2D } =
+    require("@napi-rs/canvas");
+  if (!global.DOMMatrix) global.DOMMatrix = DOMMatrix;
+  if (!global.ImageData) global.ImageData = ImageData;
+  if (!global.Path2D) global.Path2D = Path2D;
+  const dados = new Uint8Array(fs.readFileSync(caminho));
+  const pastaPdfjs = path.dirname(
+    require.resolve("pdfjs-dist/package.json"));
+  const fabricaTela = {
+    create(largura, altura) {
+      const tela = createCanvas(largura, altura);
+      return { canvas: tela, context: tela.getContext("2d") };
+    },
+    reset(telaEContexto, largura, altura) {
+      telaEContexto.canvas.width = largura;
+      telaEContexto.canvas.height = altura;
+    },
+    destroy() {},
+  };
+  const pdf = await pdfjs.getDocument({
+    data: dados, disableFontFace: true,
+    canvasFactory: fabricaTela,
+    standardFontDataUrl: path.join(pastaPdfjs,
+      "standard_fonts") + "/",
+    cMapUrl: path.join(pastaPdfjs, "cmaps") + "/",
+    cMapPacked: true,
+  }).promise;
+  const textos = [], paginasImagem = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const pagina = await pdf.getPage(n);
+    const conteudo = await pagina.getTextContent();
+    const texto = conteudo.items.map((i) => i.str)
+      .join(" ").trim();
+    textos.push(texto);
+    if (texto.length < 20) paginasImagem.push(n);
+    pagina.cleanup();
+  }
+  const textoInteiro = textos.filter(Boolean).join("\n\n");
+  const entrou = [], pulou = [];
+  if (textoInteiro.trim().length >= 20) {
+    const r = await guardarTextoComPaginas(armario,
+      caminho, nome,
+      { ...opcoes, titulo: opcoes.titulo || nome }, textos);
+    if (r.erro) pulou.push({ nome, motivo: r.erro });
+    else entrou.push({ ...r, tipo: "pdf-texto",
+      paginas: pdf.numPages });
+  }
+  let imagensGuardadas = 0, duplicadas = 0;
+  for (const n of paginasImagem) {
+    const pagina = await pdf.getPage(n);
+    const base = pagina.getViewport({ scale: 1 });
+    const escala = Math.min(1200 / base.width,
+      2400 / base.height);
+    const vista = pagina.getViewport({ scale: escala });
+    const tela = createCanvas(Math.ceil(vista.width),
+      Math.ceil(vista.height));
+    await pagina.render({
+      canvasContext: tela.getContext("2d"), viewport: vista,
+    }).promise;
+    const png = tela.toBuffer("image/png");
+    const r = await guardarImagemComprimida(armario, png, {
+      titulo: ((opcoes.titulo || nome) + " - pagina " + n)
+        .slice(0, 120),
+      titulo_dado: opcoes.titulo
+        ? (opcoes.titulo + " - pagina " + n).slice(0, 120) : "",
+      fonte: nome,
+      etiquetas: opcoes.etiquetas || [],
+      origem: "pdf_pagina", pagina: n,
+      documento_titulo: opcoes.titulo || nome,
+      tamanho_antes: png.length,
+    });
+    if (r.duplicado) duplicadas += 1;
+    else imagensGuardadas += 1;
+    pagina.cleanup();
+  }
+  await pdf.destroy();
+  if (paginasImagem.length)
+    entrou.push({ nome, tipo: "pdf-imagens", titulo: nome,
+      paginas: pdf.numPages,
+      imagens: imagensGuardadas, duplicadas,
+      recado: nome + ": " + paginasImagem.length +
+        " pagina(s) de imagem comprimidas e guardadas" +
+        (duplicadas ? " (" + duplicadas +
+          " duplicada(s) reconhecida(s))" : "") });
+  if (!entrou.length && !pulou.length)
+    pulou.push({ nome,
+      motivo: "PDF sem texto e sem pagina renderizavel, " +
+        "nada inventado, nada gravado" });
+  return { entrou, pulou };
+}
+module.exports = { ...module.exports,
+  guardarTextoComPaginas, processarPdf };

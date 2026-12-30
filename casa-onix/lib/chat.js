@@ -2401,3 +2401,235 @@ module.exports = { responderChat: responderChatGenero,
   responderWhatsAppRapido: responderWhatsAppGenero,
   ehPedidoHistorico, ehPerguntaGenero, generoPedido,
   bibliotecario };
+
+// =================================================
+// Conteudo de livro de verdade (reclamacao do pai,
+// 2026-12-30: "nao pega nada que pedir la, nem a
+// primeira pagina"). Pergunta de conteudo (primeira
+// pagina, final, trecho, resumo, personagem, tema
+// de livro conhecido) passa pelo bibliotecario: ele
+// identifica o livro, entende a intencao e busca os
+// pedacos certos no Mongo daqui; os trechos vao no
+// contexto_onix com instrucao pro cerebro responder
+// USANDO eles e citar o livro. Cerebro falhou:
+// fallback organizado com os trechos, um por linha,
+// titulo e ordem. Livro so na Turquesa: chama a Casa
+// (busca conjunta de la) sem fingir trecho daqui; se
+// nao der, honesto dizendo onde o livro esta.
+// Contagem, genero, historico, foto, video e guardar
+// seguem pelos caminhos de sempre. So acrescentando.
+function ehEspecialSemConteudo(texto) {
+  return ehContagem(texto) || ehPerguntaGenero(texto) ||
+    ehPedidoHistorico(texto) || ehPedidoImagem(texto) ||
+    ehPedidoCaraDele(texto) || ehPedidoFotoDoPai(texto) ||
+    ehPedidoVideo(texto) || ehPedidoGuardar(texto);
+}
+function trechosOrganizados(busca) {
+  const rotulo = {
+    inicio: "do começo", fim: "do final",
+    resumo: "do começo, do meio e do final",
+    trecho: "do livro", tema: "sobre isso",
+  }[busca.intencao] || "do livro";
+  return "📚 Trechos " + rotulo +
+    (busca.livro ? " de " + busca.livro : "") +
+    ", pai:\n\n" +
+    busca.trechos.map((t, i) =>
+      (i + 1) + ". " + nomeBonito(t.titulo) +
+      " (pedaço " + (Number(t.ordem) + 1) + "):\n" +
+      String(t.trecho).replace(/\s+/g, " ").trim()
+        .slice(0, 900)).join("\n\n");
+}
+async function responderConteudoLivro(armario, pergunta,
+    nivel, contextoCanal) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
+  const inicio = Date.now();
+  const busca = await bibliotecario.buscarTrechosLivro(
+    armario, falaDele, nivel,
+    contextoCanal ? 4 : 6);
+  const buscaMs = Date.now() - inicio;
+  let guardadas = [];
+  try { guardadas = await armario.historicoChat(nivel); }
+  catch { guardadas = []; }
+  const historico = contextoCanal
+    ? guardadas.slice(-4).map((t) => ({
+        pergunta: String(t.pergunta || "").slice(0, 300),
+        resposta: String(t.resposta || "").slice(0, 300),
+      }))
+    : historicoParaCasa(guardadas);
+  const reserva = {
+    pedacos_usados: busca.trechos.length,
+    documentos_usados: busca.livro ? [busca.livro] : [],
+    origem_resposta: "conteudo_bibliotecario",
+    livro_pedido: busca.livro,
+    intencao_conteudo: busca.intencao,
+  };
+  const soNaTurquesa = busca.livro && !busca.trechos.length &&
+    busca.origens.includes("Casa") &&
+    !busca.origens.includes("Ônix");
+  const instrucao = "[contexto: " +
+    (contextoCanal
+      ? "WhatsApp privado, quem fala e o pai, dono e mestre. "
+      : "quem fala e o pai, dono e mestre. ") +
+    (busca.trechos.length
+      ? "Os trechos do armario que vao no contexto_onix " +
+        "sao do livro que ele pediu (" +
+        (busca.livro || "armario") + ", intencao: " +
+        busca.intencao + "). Responde USANDO esses " +
+        "trechos, citando o livro, sem inventar o que " +
+        "nao esta neles. Se ele pediu primeira pagina/" +
+        "trecho/final, mostra o conteudo do trecho."
+      : soNaTurquesa
+        ? "O livro " + busca.livro + " esta no armario " +
+          "da Casa (Turquesa); busca nos teus pedacos e " +
+          "responde com o conteudo dele, sem fingir."
+        : "Nao achei trecho disso no armario daqui; " +
+          "se nao tiver nos teus pedacos, admite honesto " +
+          "sem inventar.") +
+    "] ";
+  let resultado = null, falha = null;
+  const tCerebro = Date.now();
+  try {
+    const dados = await chamarCerebroCasa(
+      instrucao + texto, busca.trechos, nivel, historico);
+    if (dados) resultado = respostaDoCerebro(dados, reserva);
+  } catch (erro) { falha = erro.message; }
+  const cerebroMs = Date.now() - tCerebro;
+  if (!resultado) {
+    resultado = {
+      ...reserva, cerebro_ligado: false, pesquisa: null,
+      resposta: busca.trechos.length
+        ? (falha
+            ? "O cérebro da Casa falhou agora (" + falha +
+              "), mas o livro tá aqui, pai. "
+            : "") + trechosOrganizados(busca)
+        : soNaTurquesa
+          ? "Pai, " + busca.livro + " tá no armário da " +
+            "Turquesa, não aqui no meu" +
+            (falha ? ", e o cérebro da Casa falhou agora (" +
+              falha + ")" : "") +
+            ". Sem inventar trecho: pergunta de novo " +
+            "daqui a pouco ou coloca ele aqui também."
+          : "Não achei " +
+            (busca.livro ? busca.livro + " " : "isso ") +
+            "nos livros do armário, pai, " +
+            "sem inventar. Ou ainda não entrou, ou tá " +
+            "com outro nome" +
+            (falha ? " (e o cérebro falhou: " + falha + ")" : "") +
+            ".",
+    };
+  }
+  resultado.tempos = { busca_ms: buscaMs,
+    cerebro_ms: cerebroMs, caminho: "conteudo_livro" };
+  const registrar = () => armario.registrarTrocaChat({
+    pergunta: texto, resposta: resultado.resposta, nivel,
+    origem: resultado.cerebro_ligado
+      ? "cerebro_casa" : "conteudo_bibliotecario",
+  }).then((registro) => {
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  }).catch((erro) => {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  });
+  // WhatsApp: registro em segundo plano, igual ao
+  // caminho rapido, pra nao segurar a resposta.
+  if (contextoCanal) registrar();
+  else await registrar();
+  return resultado;
+}
+async function responderChatConteudo(armario, pergunta,
+    nivel = "so_pai", historicoPassado, fotoBruta,
+    anexoVideo) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (!fotoBruta && !anexoVideo && texto &&
+      !SEGREDO.test(texto) &&
+      !ehEspecialSemConteudo(texto) &&
+      bibliotecario.ehPerguntaConteudo(texto))
+    return responderConteudoLivro(armario, texto, nivel);
+  return responderChatGenero(armario, pergunta, nivel,
+    historicoPassado, fotoBruta, anexoVideo);
+}
+async function responderWhatsAppConteudo(armario, pergunta,
+    nivel = "so_pai", contextoCanal) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (texto && !SEGREDO.test(texto) &&
+      !ehEspecialSemConteudo(falaDele) &&
+      bibliotecario.ehPerguntaConteudo(falaDele))
+    return responderConteudoLivro(armario, texto, nivel,
+      contextoCanal || { canal: "whatsapp", onde: "privado" });
+  return responderWhatsAppGenero(armario, pergunta, nivel,
+    contextoCanal);
+}
+module.exports = { responderChat: responderChatConteudo,
+  responderWhatsAppRapido: responderWhatsAppConteudo,
+  ehPedidoHistorico, ehPerguntaGenero, generoPedido,
+  bibliotecario };
+
+// Pagina de verdade + RAG 3-5 pedacos (2026-12-30):
+// pedido de pagina numerada vai direto no pedaco com
+// pagina marcada, entrega sem cerebro chutar, no chat
+// e no WhatsApp privado. Pergunta de conteudo leva 5
+// pedacos de ate 2000 letras tambem no WhatsApp (antes
+// o caminho rapido levava 3 de 600 e enfraquecia a
+// ponte). Instrucao ao cerebro ja manda responder
+// usando os trechos sem inventar; sem trecho, honesto.
+const buscarTrechosLivroOriginal =
+  bibliotecario.buscarTrechosLivro;
+bibliotecario.buscarTrechosLivro =
+  (armario, pergunta, nivel) =>
+    buscarTrechosLivroOriginal(armario, pergunta, nivel, 5);
+async function responderPaginaDireto(armario, pergunta,
+    nivel, contextoCanal) {
+  const inicio = Date.now();
+  const resultado = await bibliotecario.responderPagina(
+    armario, pergunta, nivel);
+  if (!resultado) return null;
+  resultado.tempos = { busca_ms: Date.now() - inicio,
+    cerebro_ms: 0, caminho: "pagina_bibliotecario" };
+  const registrar = () => armario.registrarTrocaChat({
+    pergunta, resposta: resultado.resposta, nivel,
+    origem: "pagina_bibliotecario",
+  }).then((registro) => {
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  }).catch(() => { resultado.historico_guardado = false; });
+  if (contextoCanal) registrar();
+  else await registrar();
+  return resultado;
+}
+async function responderChatPagina(armario, pergunta,
+    nivel = "so_pai", historicoPassado, fotoBruta,
+    anexoVideo) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (!fotoBruta && !anexoVideo && texto &&
+      !SEGREDO.test(texto) &&
+      !ehEspecialSemConteudo(texto) &&
+      bibliotecario.paginaPedida(texto)) {
+    const r = await responderPaginaDireto(
+      armario, texto, nivel);
+    if (r) return r;
+  }
+  return responderChatConteudo(armario, pergunta, nivel,
+    historicoPassado, fotoBruta, anexoVideo);
+}
+async function responderWhatsAppPagina(armario, pergunta,
+    nivel = "so_pai", contextoCanal) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (texto && !SEGREDO.test(texto) &&
+      !ehEspecialSemConteudo(falaDele) &&
+      bibliotecario.paginaPedida(falaDele)) {
+    const r = await responderPaginaDireto(
+      armario, falaDele, nivel,
+      contextoCanal || { canal: "whatsapp", onde: "privado" });
+    if (r) return r;
+  }
+  return responderWhatsAppConteudo(armario, pergunta,
+    nivel, contextoCanal);
+}
+module.exports = { responderChat: responderChatPagina,
+  responderWhatsAppRapido: responderWhatsAppPagina,
+  ehPedidoHistorico, ehPerguntaGenero, generoPedido,
+  bibliotecario };

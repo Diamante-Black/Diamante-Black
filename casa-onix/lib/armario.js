@@ -708,3 +708,80 @@ function ehLivroMarcador(doc) {
   if (etiquetas.includes("livro")) return true;
   return /\.(pdf|epub)$/i.test(String(doc.fonte || ""));
 }
+
+// Busca de conteudo de livro (reclamacao do pai,
+// 2026-12-30: "nao pega nada que pedir la, nem a
+// primeira pagina"): o bibliotecario precisa varrer
+// os pedacos de verdade, em lotes, sem carregar o
+// armario inteiro na RAM. So acrescentando: nada do
+// que ja existia muda.
+Armario.prototype.paraCadaPedaco = async function (fn) {
+  if (this.db) {
+    const cursor = this.col("pedacos").find({})
+      .project({ documento_id: 1, titulo: 1, texto: 1,
+        nivel: 1, ordem: 1 })
+      .batchSize(100);
+    for await (const pedaco of cursor) fn(pedaco);
+  } else {
+    for (const pedaco of this.pedacos) fn(pedaco);
+  }
+};
+
+// Ponte RAG de verdade (2026-12-30, ordem do pai):
+// pedaco de PDF guarda o NUMERO DA PAGINA na ficha.
+// Sem isso "pagina 5" nao acha nada e o cerebro chuta
+// pagina errada com cara de certa (teste do pai).
+// So acrescentando: guardarPedacos antigo fica, este
+// novo guarda com pagina; ficha ganha total_paginas e
+// paginas_marcadas; varredura entrega a pagina junto.
+Armario.prototype.guardarPedacosComPagina = async function (
+    doc, itens) {
+  const regs = itens.map((item) => ({
+    documento_id: doc.id, titulo: doc.titulo,
+    nivel: doc.nivel, ordem: doc.quantidade_pedacos++,
+    texto: item.texto, pagina: item.pagina || null,
+    casa_origem: "onix",
+  }));
+  if (this.db) {
+    for (let i = 0; i < regs.length; i += 50)
+      await this.col("pedacos").insertMany(regs.slice(i, i + 50));
+  } else this.pedacos.push(...regs);
+};
+Armario.prototype.atualizarDocumento = async function (
+    documentoId, campos) {
+  if (this.db) {
+    await this.col("documentos").updateOne(
+      { id: documentoId }, { $set: campos });
+  } else {
+    const doc = this.documentos.find((d) => d.id === documentoId);
+    if (doc) Object.assign(doc, campos);
+  }
+};
+// Ficha com paginas (redefinicao vence, padrao da casa):
+// total_paginas e paginas_marcadas viajam na ficha pra
+// contagem/pagina saberem o tamanho real do livro.
+function ficha(d) {
+  return {
+    id: d.id, titulo: d.titulo, fonte: d.fonte, nivel: d.nivel,
+    etiquetas: d.etiquetas, casa_origem: d.casa_origem,
+    data_entrada: d.data_entrada,
+    quantidade_pedacos: d.quantidade_pedacos,
+    total_caracteres: d.total_caracteres,
+    total_paginas: d.total_paginas || null,
+    paginas_marcadas: !!d.paginas_marcadas,
+    impressao_digital: d.impressao_digital,
+    estado: d.estado, versao: d.versao,
+  };
+}
+// Varredura entregando pagina (redefinicao vence).
+Armario.prototype.paraCadaPedaco = async function (fn) {
+  if (this.db) {
+    const cursor = this.col("pedacos").find({})
+      .project({ documento_id: 1, titulo: 1, texto: 1,
+        nivel: 1, ordem: 1, pagina: 1 })
+      .batchSize(100);
+    for await (const pedaco of cursor) fn(pedaco);
+  } else {
+    for (const pedaco of this.pedacos) fn(pedaco);
+  }
+};
