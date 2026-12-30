@@ -821,3 +821,21 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   responder: avisa e conta so o armario daqui.
 - Prova com a pergunta real do pai:
   testes/teste-genero-livro.js, 7/7.
+
+## Bibliotecario oficial (2026-12-30)
+
+- O organizador dos armarios mora DENTRO desta casa
+  que ja existe no Render: nada de projeto novo,
+  e-mail novo nem variavel nova.
+- Arquivo proprio separado: lib/bibliotecario.js,
+  cuidando so de organizar os armarios: inventario
+  conjunto (aqui + Turquesa), contagem, genero,
+  origem certa e formato organizado um por linha.
+- Chat e WhatsApp chamam o bibliotecario; conversa,
+  alma, midia, legenda e historico continuam nos
+  arquivos deles. Codigo antigo do chat nao foi
+  apagado: delegacao acrescentada no fim dele.
+- Usa so as variaveis que ja existem
+  (CASA_TURQUESA_URL e DIAMANTE_BLACK_KEY).
+- Prova: testes/teste-bibliotecario.js, 5/5, e
+  todas as suites antigas verdes.

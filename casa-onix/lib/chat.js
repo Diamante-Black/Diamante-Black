@@ -2347,3 +2347,57 @@ async function responderWhatsAppGenero(
 module.exports = { responderChat: responderChatGenero,
   responderWhatsAppRapido: responderWhatsAppGenero,
   ehPedidoHistorico, ehPerguntaGenero, generoPedido };
+
+// Bibliotecario oficial (ordem do pai, 2026-12-30):
+// o organizador dos armarios mora DENTRO desta casa,
+// em arquivo proprio separado (lib/bibliotecario.js),
+// cuidando so de inventario, contagem, genero, origem
+// e formato organizado um por linha. Nada de projeto
+// novo, e-mail novo nem variavel nova no Render.
+// Chat e WhatsApp chamam ele: as redefinicoes abaixo
+// delegam pro bibliotecario e vencem as implementacoes
+// antigas daqui de cima, que ficam no arquivo sem
+// apagar nada (codigo so cresce). Conversa, alma,
+// midia, legenda e historico seguem como estavam.
+const bibliotecario = require("./bibliotecario");
+function ehContagem(pergunta) {
+  return bibliotecario.ehContagem(pergunta);
+}
+function ehLivro(doc) {
+  return bibliotecario.ehLivro(doc);
+}
+function ehDocumentoRegras(doc) {
+  return bibliotecario.ehDocumentoRegras(doc);
+}
+function nomeBonito(titulo) {
+  return bibliotecario.nomeBonito(titulo);
+}
+function etiquetasDe(doc) {
+  return bibliotecario.etiquetasDe(doc);
+}
+function generoPedido(pergunta) {
+  return bibliotecario.generoPedido(pergunta);
+}
+function ehPerguntaGenero(pergunta) {
+  return bibliotecario.ehPerguntaGenero(pergunta);
+}
+function generosDoLivro(doc) {
+  return bibliotecario.generosDoLivro(doc);
+}
+function inventarioConjuntoDados(docs, nivel) {
+  return bibliotecario.inventarioConjunto(docs, nivel);
+}
+function responderContagemDeterministica(
+  armario, pergunta, nivel) {
+  return bibliotecario.responderContagem(
+    armario, pergunta, nivel);
+}
+function responderGeneroDeterministico(
+  armario, pergunta, nivel) {
+  return bibliotecario.responderGenero(
+    armario, pergunta, nivel);
+}
+module.exports = { responderChat: responderChatGenero,
+  responderWhatsAppRapido: responderWhatsAppGenero,
+  ehPedidoHistorico, ehPerguntaGenero, generoPedido,
+  bibliotecario };
