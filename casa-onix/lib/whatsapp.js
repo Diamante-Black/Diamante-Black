@@ -31,6 +31,34 @@ function reconhecer(remetente, numeroDono) {
   return { ehDono: false, nivel: "familia", quem: "comum" };
 }
 
+// Mapa da Esmeralda (2026-12-30): queda 515 pos-pareamento
+// e reinicio normal (reconecta sozinho); despareio de
+// verdade (loggedOut) limpa credenciais; loop 408 e
+// desconfiar da versao da biblioteca, nao do pai.
+function decidirQueda(codigo, estado) {
+  if (codigo === 515) return "reconectar";
+  if (codigo === 401) return "limpar";
+  if (codigo === 408)
+    return estado === "conectado" ? "reconectar" : "aviso408";
+  return estado === "conectado" ? "reconectar" : "desconectado";
+}
+// LID (Baileys 7): parte das mensagens vem por LID em vez
+// de numero. So reconhece o dono por LID quando o motor
+// entregou o par LID<->numero (campo alt ou mapa aprendido
+// de mensagem real); LID sozinho, sem par, nao vira dono.
+function reconhecerComLid(remetente, alt, numeroDono, mapa) {
+  const direto = reconhecer(remetente, numeroDono);
+  if (direto.ehDono) return direto;
+  if (alt) {
+    const peloAlt = reconhecer(alt, numeroDono);
+    if (peloAlt.ehDono) return peloAlt;
+  }
+  const lid = soDigitos(String(remetente || "").split("@")[0]);
+  const numero = mapa && mapa[lid];
+  if (numero) return reconhecer(numero, numeroDono);
+  return direto;
+}
+
 class WhatsAppDiamante {
   // responder(texto, nivel) -> {resposta} e o chat que ja
   // existe; motorFalso so para teste local, nunca pareia
@@ -51,6 +79,17 @@ class WhatsAppDiamante {
     this.esperaMs = opcoes.esperaMs !== undefined
       ? opcoes.esperaMs : null;
     this.configLocal = null;
+    // Mapa da Esmeralda: ACK de status desligado (padrao
+    // novo; nao ligar ACK_STATUS), 6s entre mensagens
+    // seguidas em sequencia, aviso simples no painel e
+    // mapa LID<->numero aprendido do motor.
+    this.ackStatus = false;
+    this.esperaSequenciaMs = opcoes.esperaSequenciaMs !== undefined
+      ? opcoes.esperaSequenciaMs : 6000;
+    this.ultimaRespostaEm = 0;
+    this.aviso = "";
+    this.quedas408 = 0;
+    this.lidMapa = {};
     this.sessaoLocal = new Map();
   }
   colConfig() {
@@ -97,6 +136,7 @@ class WhatsAppDiamante {
       numero_dono: config.numero_dono || "",
       qr_imagem: qrImagem,
       contagem: { ...this.contagem },
+      aviso: this.aviso || "",
     };
   }
   // Sessao no Mongo: creds e chaves como texto JSON com
@@ -173,6 +213,42 @@ class WhatsAppDiamante {
       return { erro: "o QR demorou; toca em Gerar QR code de novo" };
     return this.status();
   }
+  // Versao do WhatsApp Web anunciada (mapa da Esmeralda):
+  // busca a mais nova ao conectar e guarda reserva na
+  // configuracao; versao velha anunciada = erro 405 em
+  // loop. Busca falhou: usa a reserva guardada.
+  async versaoWhats(baileys) {
+    const config = await this.lerConfig();
+    try {
+      if (baileys.fetchLatestBaileysVersion) {
+        const achada = await baileys.fetchLatestBaileysVersion();
+        if (achada && achada.version) {
+          await this.guardarReservaVersao(achada.version);
+          return achada.version;
+        }
+      }
+    } catch { /* usa a reserva abaixo */ }
+    return config.versao_wa_reserva || null;
+  }
+  async guardarReservaVersao(versao) {
+    const col = this.colConfig();
+    if (col) await col.updateOne({ _id: "config" },
+      { $set: { versao_wa_reserva: versao } }, { upsert: true });
+    else this.configLocal = { ...(this.configLocal || {}),
+      versao_wa_reserva: versao };
+  }
+  async aprenderLid(lidJid, numeroJid) {
+    const lid = soDigitos(String(lidJid || "").split("@")[0]);
+    const numero = soDigitos(String(numeroJid || "").split("@")[0]);
+    if (!lid || !numeroValido(numero)) return;
+    this.lidMapa[lid] = numero;
+    const col = this.colConfig();
+    if (col) await col.updateOne({ _id: "config" },
+      { $set: { ["lid_mapa." + lid]: numero } }, { upsert: true })
+      .catch(() => {});
+    else this.configLocal = { ...(this.configLocal || {}),
+      lid_mapa: { ...this.lidMapa } };
+  }
   async ligar() {
     if (this.ligando) return;
     this.ligando = true;
@@ -185,8 +261,13 @@ class WhatsAppDiamante {
       }
       const baileys = await import("@whiskeysockets/baileys");
       const { state, saveCreds } = await this.authState(baileys);
+      const configLigar = await this.lerConfig();
+      this.lidMapa = { ...(configLigar.lid_mapa || {}),
+        ...this.lidMapa };
+      const versao = await this.versaoWhats(baileys);
       const sock = baileys.makeWASocket({
         auth: state,
+        ...(versao ? { version: versao } : {}),
         printQRInTerminal: false,
         browser: ["Diamante Black", "Chrome", "1.0"],
         syncFullHistory: false,
@@ -203,6 +284,8 @@ class WhatsAppDiamante {
         }
         if (u.connection === "open") {
           this.estado = "conectado";
+          this.aviso = "";
+          this.quedas408 = 0;
           this.qrTexto = null;
           this.ligando = false;
         }
@@ -211,21 +294,38 @@ class WhatsAppDiamante {
             u.lastDisconnect.error &&
             u.lastDisconnect.error.output &&
             u.lastDisconnect.error.output.statusCode;
+          const estadoAntes = this.estado;
           this.sock = null;
           this.ligando = false;
           this.qrTexto = null;
-          if (codigo === baileys.DisconnectReason.loggedOut) {
+          const decisao = decidirQueda(codigo, estadoAntes);
+          if (decisao === "limpar") {
+            // Despareio de verdade: limpa credenciais e o
+            // painel mostra desconectado; pai gera QR novo.
             this.estado = "desconectado";
+            this.aviso = "sessão encerrada pelo WhatsApp; gera um QR novo";
             this.apagarSessao().catch(() => {});
-          } else if (this.estado === "conectado") {
-            // Caiu depois de conectado: tenta voltar sozinho
-            // com a sessao guardada, sem QR novo.
+          } else if (decisao === "reconectar") {
+            // 515 pos-pareamento ou queda ja conectado:
+            // reinicio normal, reconecta sozinho com a
+            // sessao guardada, sem QR novo.
             this.estado = "esperando";
             setTimeout(() => this.ligar().catch(() => {}), 3000);
+          } else if (decisao === "aviso408") {
+            this.quedas408++;
+            this.estado = "desconectado";
+            if (this.quedas408 >= 2)
+              this.aviso = "QR caindo em loop (408): desconfia da versão da biblioteca, não é você";
           } else {
             this.estado = "desconectado";
           }
         }
+      });
+      if (sock.ev.on) sock.ev.on("lid-mapping.update", (m) => {
+        const lid = m && (m.lid || m.lidJid);
+        const numero = m && (m.pn || m.phoneNumber || m.pnJid);
+        if (lid && numero)
+          this.aprenderLid(lid, numero).catch(() => {});
       });
       sock.ev.on("messages.upsert", (evento) => {
         this.receber(evento).catch(() => {});
@@ -277,16 +377,40 @@ class WhatsAppDiamante {
       : 1500 + Math.floor(Math.random() * 2500);
     if (ms > 0) await new Promise((r) => setTimeout(r, ms));
   }
+  // Espera humana 1,5-4s antes da primeira resposta e 6s
+  // entre mensagens seguidas em sequencia (mapa da
+  // Esmeralda), um trabalho por vez na fila.
+  esperaSequenciaRestante(agora) {
+    if (!this.ultimaRespostaEm) return 0;
+    const falta = this.esperaSequenciaMs -
+      ((agora || Date.now()) - this.ultimaRespostaEm);
+    return falta > 0 ? falta : 0;
+  }
+  async enviarTexto(para, texto) {
+    await this.esperarRitmoHumano();
+    const falta = this.esperaSequenciaRestante();
+    if (falta > 0 && this.esperaMs === null)
+      await new Promise((r) => setTimeout(r, falta));
+    await this.sock.sendMessage(para, { text: texto });
+    this.ultimaRespostaEm = Date.now();
+  }
   async receberUm(evento) {
     const config = await this.lerConfig();
     for (const msg of (evento && evento.messages) || []) {
       if (!msg.message || (msg.key && msg.key.fromMe)) continue;
       const remetente = (msg.key && msg.key.remoteJid) || "";
+      // Status: ACK desligado, nem le nem confirma.
+      if (remetente === "status@broadcast") continue;
       const ehGrupo = remetente.endsWith("@g.us");
-      const quem = reconhecer(
-        ehGrupo && msg.key.participant
-          ? msg.key.participant : remetente,
-        config.numero_dono);
+      const autor = ehGrupo && msg.key.participant
+        ? msg.key.participant : remetente;
+      const alt = ehGrupo ? msg.key.participantAlt
+        : msg.key.remoteJidAlt;
+      if (String(autor).endsWith("@lid") && alt)
+        await this.aprenderLid(autor, alt);
+      const quem = reconhecerComLid(autor, alt,
+        config.numero_dono,
+        { ...(config.lid_mapa || {}), ...this.lidMapa });
       if (ehGrupo) { this.contagem.grupo++; continue; }
       if (!quem.ehDono) { this.contagem.comum++; continue; }
       this.contagem.dono++;
@@ -294,13 +418,10 @@ class WhatsAppDiamante {
       if (!texto || !this.sock) continue;
       const resultado = await this.responder(texto, "so_pai");
       const resposta = resultado && resultado.resposta;
-      if (resposta) {
-        await this.esperarRitmoHumano();
-        await this.sock.sendMessage(remetente, { text: resposta });
-      }
+      if (resposta) await this.enviarTexto(remetente, resposta);
     }
   }
 }
 
 module.exports = { WhatsAppDiamante, reconhecer, soDigitos,
-  numeroValido };
+  numeroValido, decidirQueda, reconhecerComLid };

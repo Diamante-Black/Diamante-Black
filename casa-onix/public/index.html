@@ -115,6 +115,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button onclick="salvarNumerosWhats()">Salvar números</button>
 <button onclick="gerarQrWhats()">Gerar QR code</button>
 <p id="whats-status">⚪ desconectado</p>
+<p id="whats-aviso"></p>
 <img id="whats-qr" alt="QR code pra parear" style="width:260px;max-width:100%;border-radius:12px;display:none">
 <button class="discreto" onclick="desparearWhats()">Desparear</button>
 </section>
@@ -730,6 +731,7 @@ function mostrarWhats(d){
     esperando:'🟡 esperando escanear o QR no outro celular',
     conectado:'🟢 conectado'};
   status.textContent=textos[d.estado]||d.estado;
+  document.getElementById('whats-aviso').textContent=d.aviso||'';
   if(d.qr_imagem){img.src=d.qr_imagem;img.style.display='block';}
   else{img.removeAttribute('src');img.style.display='none';}
   if(d.estado==='esperando'&&!whatsRelogio)

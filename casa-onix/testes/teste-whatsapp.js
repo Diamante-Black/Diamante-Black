@@ -8,7 +8,8 @@ process.env.DIAMANTE_BLACK_KEY = "chave-diamante-de-teste-whats";
 process.env.ONIX_WHATSAPP_FALSO = "sim";
 delete process.env.MONGODB_URI;
 const { servidor, whatsapp } = require("../server");
-const { reconhecer } = require("../lib/whatsapp");
+const { reconhecer, decidirQueda, reconhecerComLid } =
+  require("../lib/whatsapp");
 whatsapp.esperaMs = 0;
 
 let passou = 0, total = 0;
@@ -109,6 +110,49 @@ servidor.listen(0, async () => {
     enviadas[0].para === DONO + "@s.whatsapp.net" &&
     enviadas[0].texto.length > 0 &&
     whatsapp.contagem.dono === 1);
+
+
+  // Mapa da Esmeralda: 515 reconecta, despareio limpa,
+  // 408 avisa da biblioteca, LID do dono, ACK desligado.
+  confere("515 pos-pareamento: reinicio normal, reconecta",
+    decidirQueda(515, "esperando") === "reconectar");
+  confere("despareio de verdade: limpa credenciais",
+    decidirQueda(401, "conectado") === "limpar");
+  confere("loop 408: aviso simples da biblioteca",
+    decidirQueda(408, "esperando") === "aviso408");
+  confere("ACK de status desligado (padrao novo)",
+    whatsapp.ackStatus === false);
+  const antesStatus = enviadas.length;
+  await whatsapp.receber(evento("status@broadcast", "status"));
+  confere("status ignorado: sem ACK, sem resposta",
+    enviadas.length === antesStatus);
+  confere("LID sozinho sem par nao vira dono",
+    reconhecerComLid("999888@lid", null, DONO, {}).ehDono === false);
+  confere("LID com par do numero do dono reconhece",
+    reconhecerComLid("999888@lid", DONO + "@s.whatsapp.net",
+      DONO, {}).ehDono === true &&
+    reconhecerComLid("999888@lid", null, DONO,
+      { "999888": DONO }).ehDono === true);
+  await whatsapp.receber({ messages: [{ key: {
+    remoteJid: "999888@lid", remoteJidAlt: DONO + "@s.whatsapp.net",
+    fromMe: false }, message: { conversation: "sou eu pai" } }] });
+  confere("privado do dono por LID responde e aprende o par",
+    enviadas.length === antesStatus + 1 &&
+    whatsapp.lidMapa["999888"] === DONO);
+  whatsapp.ultimaRespostaEm = Date.now();
+  confere("6s entre mensagens seguidas em sequencia",
+    whatsapp.esperaSequenciaMs === 6000 &&
+    whatsapp.esperaSequenciaRestante() > 5000);
+  whatsapp.ultimaRespostaEm = 0;
+  const versaoNova = await whatsapp.versaoWhats({
+    fetchLatestBaileysVersion: async () =>
+      ({ version: [2, 3000, 1], isLatest: true }) });
+  const versaoReserva = await whatsapp.versaoWhats({
+    fetchLatestBaileysVersion: async () => {
+      throw new Error("sem rede"); } });
+  confere("versao do WhatsApp Web: nova buscada, reserva guardada",
+    JSON.stringify(versaoNova) === "[2,3000,1]" &&
+    JSON.stringify(versaoReserva) === "[2,3000,1]");
 
   await whatsapp.gravarSessao("creds", "sessao-de-teste");
   const despareado = await post("/whatsapp/desparear", {}, chave)

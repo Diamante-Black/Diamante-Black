@@ -599,3 +599,34 @@ falso (nunca pareia numero real) e todas as suites
 antigas verdes. Assercoes ajustadas, ditas exatamente:
 teste-entrada-chave e teste-tela-grupos contavam 9
 grupos na tela; com o grupo WhatsApp sao 10.
+
+## WhatsApp conferido pelo mapa da Esmeralda (2026-12-30)
+
+Mapa dela lido inteiro e motor conferido antes do pai
+parear, so acrescentando:
+- Baileys na versao estavel fixa exata 7.2.2, a provada
+  no Diamante Bot (a nossa era 7.3.1 com ^, sem prova de
+  pareamento; sem sessao ainda, alinhar na provada).
+  qrcode 1.5.4 tambem fixo exato.
+- Versao do WhatsApp Web anunciada: busca a mais nova ao
+  conectar e guarda reserva na configuracao; busca
+  falhou, usa a reserva. Versao velha = erro 405 em loop.
+- Queda 515 pos-pareamento = reinicio normal, reconecta
+  sozinho; despareio de verdade limpa credenciais e o
+  painel mostra desconectado com aviso simples; QR
+  regenera sozinho (~20s) e o painel atualiza; loop 408
+  no QR avisa pra desconfiar da biblioteca, nao do pai.
+- LID do Baileys 7: dono reconhecido tambem por LID
+  quando o motor entrega o par LID<->numero (campo alt
+  ou evento), mapa guardado na configuracao; LID sozinho
+  sem par nao vira dono. Confirmar com print no teste.
+- ACK de status desligado (padrao novo, sem ACK_STATUS):
+  status nem le nem confirma.
+- Espera humana 1,5 a 4s antes da primeira resposta e
+  6s entre mensagens seguidas em sequencia, um trabalho
+  por vez, so responde quem chama.
+- Grupo/comum continua sem responder nesta fase; privado
+  so do pai. Numero do dono editavel no painel (nada de
+  numero duro no codigo).
+Prova testes/teste-whatsapp.js 26/26 com motor falso e
+todas as suites antigas verdes.
