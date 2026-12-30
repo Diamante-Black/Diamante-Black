@@ -11,12 +11,17 @@ input,textarea,button{width:100%;box-sizing:border-box;margin:8px 0;padding:14px
 border-radius:12px;border:1px solid #333;background:#17171f;color:#fff;font-size:16px}
 button{background:#e8e8f0;color:#111;font-weight:700}
 pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
+.discreto{background:transparent;color:#b9b9c7;font-weight:400;font-size:14px}
+#recado-chave{color:#9fe8b1;min-height:20px;margin:4px 0}
 </style>
 </head>
 <body>
 <h1>🖤 Casa do Ônix</h1>
 <p>Segundo armário do Diamante Black. Alimentar e buscar com a chave da casa.</p>
 <input id="chave" type="password" placeholder="Chave da casa do Ônix">
+<button onclick="salvarChave()">Salvar chave</button>
+<p id="recado-chave"></p>
+<button class="discreto" onclick="apagarChave()">Apagar chave salva</button>
 <input id="titulo" placeholder="Título do conteúdo">
 <textarea id="texto" rows="6" placeholder="Texto para alimentar"></textarea>
 <button onclick="alimentar()">Alimentar</button>
@@ -25,6 +30,26 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <pre id="saida">Pronto.</pre>
 <script>
 const saida=document.getElementById('saida');
+const campoChave=document.getElementById('chave');
+const recadoChave=document.getElementById('recado-chave');
+const chaveGuardada=localStorage.getItem('chave-casa-onix');
+if(chaveGuardada){
+  campoChave.value=chaveGuardada;
+  recadoChave.textContent='Chave salva neste aparelho';
+}
+function salvarChave(){
+  if(!campoChave.value.trim()){
+    recadoChave.textContent='Cola a chave no campo primeiro';
+    return;
+  }
+  localStorage.setItem('chave-casa-onix',campoChave.value);
+  recadoChave.textContent='Chave salva neste aparelho';
+}
+function apagarChave(){
+  localStorage.removeItem('chave-casa-onix');
+  campoChave.value='';
+  recadoChave.textContent='Chave apagada deste aparelho';
+}
 async function chamar(rota,corpo){
   const r=await fetch(rota,{method:'POST',headers:{
     'content-type':'application/json',
