@@ -1953,3 +1953,136 @@ async function responderContagemDeterministica(
     },
   };
 }
+
+// Contagem organizada (pedido do pai, 2026-12-30): a
+// resposta veio "batalhada", tudo amontoado numa linha
+// so, e "Tudo Sobre o Oficial e Os Projetos" contou
+// como livro. Ele nao e IA pra entender aquilo: quer
+// emoji, espaco, pular linha, um livro por linha,
+// separado por armario. Documento de regras/projetos
+// nunca e livro, mesmo PDF ou etiqueta livro. So
+// acrescentando: redefinicoes abaixo vencem as de cima,
+// nada apagado, o guardado no banco nao muda.
+function ehDocumentoRegras(doc) {
+  const texto = limpo([doc.titulo, doc.fonte,
+    ...(Array.isArray(doc.etiquetas) ? doc.etiquetas : [])]
+    .filter(Boolean).join(" "));
+  return /(^| )regras?( |$)/.test(texto) ||
+    texto.includes("detalhe dos projetos") ||
+    texto.includes("detalhes dos projetos") ||
+    texto.includes("tudo sobre o oficial") ||
+    texto.includes("oficial e os projetos") ||
+    texto.includes("oficial e detalhe");
+}
+function ehLivro(doc) {
+  // Regras/projetos primeiro: nem etiqueta livro salva.
+  if (ehDocumentoRegras(doc)) return false;
+  if (temEtiquetaLivro(doc)) return true;
+  const tipo = limpo([doc.formato, doc.tipo, doc.categoria,
+    doc.extensao, doc.mime].filter(Boolean).join(" "));
+  if (/(^| )(pdf|epub|livro)( |$)/.test(tipo) ||
+      tipo.includes("application/pdf") ||
+      tipo.includes("application/epub")) return true;
+  const nome = String(doc.fonte || doc.titulo || "");
+  if (/\.(pdf|epub)$/i.test(nome)) return true;
+  const pedacos = Number(doc.quantidade_pedacos ||
+    doc.pedacos || 0);
+  const caracteres = Number(doc.total_caracteres ||
+    doc.caracteres || 0);
+  return pedacos >= 10 || caracteres >= 20000;
+}
+function nomeBonito(titulo) {
+  // Limpa so a EXIBICAO: acento quebrado no titulo
+  // guardado ("Pr Ncipe", "Exup Ry") volta inteiro na
+  // tela; o que ta no banco continua como entrou.
+  const base = String(titulo || "sem titulo")
+    .replace(/\.(pdf|epub|txt|md|json|csv|zip)$/i, "")
+    .replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim()
+    .replace(/\bPr\s+Ncipe\b/gi, "Príncipe")
+    .replace(/\bPrincipe\b/gi, "Príncipe")
+    .replace(/\bExup\s+Ry\b/gi, "Exupéry")
+    .replace(/\bExupery\b/gi, "Exupéry")
+    .replace(/\bVerao\b/gi, "Verão")
+    .replace(/\bSaint\s+Exupéry\b/gi, "Saint-Exupéry");
+  const minusculas = ["de", "do", "da", "dos", "das",
+    "e", "o", "a"];
+  return base.split(" ").map((palavra, i) => {
+    const limpa = limpo(palavra);
+    if (i > 0 && minusculas.includes(limpa)) return limpa;
+    if (palavra.length > 1 &&
+        palavra === palavra.toUpperCase()) return palavra;
+    return palavra.charAt(0).toUpperCase() +
+      palavra.slice(1);
+  }).join(" ");
+}
+function secaoContagem(emoji, titulo, lista, inicio) {
+  const linhas = [emoji + " " + titulo + ":"];
+  if (!lista.length) linhas.push("nenhum ainda");
+  lista.forEach((d, i) =>
+    linhas.push((inicio + i) + ". " + d.nome));
+  return linhas.join("\n");
+}
+async function responderContagemDeterministica(
+  armario, pergunta, nivel) {
+  const docs = await armario.documentosPorNivel(nivel);
+  const p = limpo(pergunta);
+  const querLivros = /livro/.test(p) ||
+    !/(documento|arquivo)/.test(p);
+  const inv = await inventarioConjuntoDados(docs, nivel);
+  const escolhidos = querLivros ? inv.livros : inv.todos;
+  const daqui = querLivros ? inv.livrosOnix : inv.docsOnix;
+  const deLa = querLivros ? inv.livrosCasa : inv.docsCasa;
+  const rotulo = querLivros
+    ? (escolhidos.length === 1 ? "livro" : "livros")
+    : (escolhidos.length === 1
+      ? "documento" : "documentos");
+  const icone = querLivros ? "📚" : "📄";
+  let resposta;
+  if (inv.casaRespondeu) {
+    resposta = icone + " " + escolhidos.length + " " +
+      rotulo + " no total, pai:\n\n" +
+      secaoContagem("🏠",
+        "Aqui no meu armário são " + daqui.length,
+        daqui, 1) +
+      "\n\n" +
+      secaoContagem("💎",
+        "E na Turquesa são " + deLa.length,
+        deLa, daqui.length + 1);
+  } else {
+    resposta = icone + " " + escolhidos.length + " " +
+      rotulo + " aqui no meu armário, pai:\n\n" +
+      secaoContagem("🏠",
+        "Aqui no meu armário são " + daqui.length,
+        daqui, 1) +
+      "\n\n⚠️ O armário da Turquesa não respondeu agora" +
+      (inv.falhaCasa ? " (" + inv.falhaCasa + ")" : "") +
+      ", então essa conta é só daqui, " +
+      "sem inventar o resto.";
+  }
+  return {
+    resposta,
+    cerebro_ligado: false,
+    origem_resposta: inv.casaRespondeu
+      ? "inventario_conjunto" : "inventario_local",
+    pedacos_usados: 0,
+    documentos_usados: escolhidos.map((d) => d.nome),
+    total_armario_onix: daqui.length,
+    total_armario_casa: inv.casaRespondeu
+      ? deLa.length : null,
+    total_conjunto: escolhidos.length,
+    inventario: {
+      total_documentos: inv.todos.length,
+      total_livros: inv.livros.length,
+      livros_onix: inv.livrosOnix.length,
+      livros_casa: inv.casaRespondeu
+        ? inv.livrosCasa.length : null,
+      casa_respondeu: inv.casaRespondeu,
+      livros: inv.livros.map((d) => ({
+        nome: d.nome, origens: d.origens,
+      })),
+      documentos: inv.todos.map((d) => ({
+        nome: d.nome, origens: d.origens, livro: d.livro,
+      })),
+    },
+  };
+}

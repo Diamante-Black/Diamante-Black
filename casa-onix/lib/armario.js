@@ -689,3 +689,22 @@ Armario.prototype.removerDocumento = async function (documentoId) {
     this.documentos = this.documentos.filter(
       (d) => d.id !== documentoId);
 };
+
+// Regras/projetos nunca e livro no marcador tambem
+// (2026-12-30): "Tudo Sobre o Oficial e Os Projetos"
+// contou como livro na contagem; aqui a trava vem
+// antes da etiqueta, igual no chat. So acrescentando.
+function ehLivroMarcador(doc) {
+  const etiquetas = (Array.isArray(doc.etiquetas)
+    ? doc.etiquetas : []).map((e) =>
+    String(e).toLowerCase().normalize("NFD")
+      .replace(/[̀-ͯ]/g, "").trim());
+  const nome = (String(doc.titulo || "") + " " +
+    String(doc.fonte || "") + " " + etiquetas.join(" "))
+    .toLowerCase().normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  if (/regras|detalhe dos projetos|detalhes dos projetos|tudo sobre o oficial|oficial e os projetos/.test(nome))
+    return false;
+  if (etiquetas.includes("livro")) return true;
+  return /\.(pdf|epub)$/i.test(String(doc.fonte || ""));
+}

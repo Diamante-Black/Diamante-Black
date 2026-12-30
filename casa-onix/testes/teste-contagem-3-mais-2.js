@@ -66,7 +66,7 @@ casaFalsa.listen(0, () => servidor.listen(0, async () => {
 
   const locais = [
     ["Crime e Castigo Fiodor Dostoievski.pdf", ["livro"]],
-    ["O Pequeno Principe autor Antoine de Saint Exupery.pdf",
+    ["O Pequeno Príncipe autor Antoine de Saint Exupery.pdf",
       ["livro", "documento", "pequeno", "principe"]],
     ["Dom Quixote de la Mancha Miguel de Cervantes.pdf",
       ["livro", "documento"]],
@@ -89,10 +89,10 @@ casaFalsa.listen(0, () => servidor.listen(0, async () => {
     total5.corpo.inventario.livros_onix === 3 &&
     total5.corpo.inventario.livros_casa === 2);
   confere("resposta mostra total, cada armario e nomes",
-    total5.corpo.resposta.startsWith("Cinco livros, pai:") &&
+    total5.corpo.resposta.startsWith("📚 5 livros no total, pai:") &&
     total5.corpo.resposta.includes("Aqui no meu armário são 3") &&
     total5.corpo.resposta.includes("na Turquesa são 2") &&
-    total5.corpo.resposta.includes("Pequeno Principe") &&
+    total5.corpo.resposta.includes("Pequeno Príncipe") &&
     total5.corpo.resposta.includes("Dom Quixote") &&
     total5.corpo.resposta.includes("Orgulho e Preconceito") &&
     total5.corpo.resposta.includes("Drácula") &&
@@ -105,7 +105,7 @@ casaFalsa.listen(0, () => servidor.listen(0, async () => {
       === '["Casa"]' &&
     JSON.stringify(origem["Drácula Bram Stoker"]) === '["Casa"]' &&
     Object.entries(origem).some(([nome, origens]) =>
-      nome.includes("Pequeno Principe") &&
+      nome.includes("Pequeno Príncipe") &&
       JSON.stringify(origens) === '["Ônix"]'));
 
   const daTurquesa = await post("/chat", {
@@ -126,7 +126,7 @@ casaFalsa.listen(0, () => servidor.listen(0, async () => {
     semCasa.corpo.total_conjunto === 3 &&
     semCasa.corpo.total_armario_casa === null &&
     semCasa.corpo.resposta.includes("não respondeu agora") &&
-    semCasa.corpo.resposta.includes("Pequeno Principe"));
+    semCasa.corpo.resposta.includes("Pequeno Príncipe"));
   casaFalha = false;
 
   console.log("\n" + passou + "/" + total + " provas passaram");

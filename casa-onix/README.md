@@ -775,3 +775,22 @@ Prova testes/teste-whatsapp.js 41/41, suites antigas verdes.
   na falha mantem pra tentar de novo. Verde continua.
 - Mesmo furo do "desenha-me" fechado no alimentar
   texto: trava de segredo so palavra com contexto.
+
+## Contagem organizada (2026-12-30)
+
+- Pai reclamou da resposta "batalhada": 8 livros
+  corridos numa linha so. Agora a contagem (chat e
+  WhatsApp, mesmo caminho) vem organizada: titulo
+  com total e emoji, um livro por linha numerado,
+  separado por armario (🏠 aqui, 💎 Turquesa) com
+  linha em branco entre as secoes.
+- "Tudo Sobre o Oficial e Os Projetos" e documento
+  de regras/projetos: nunca conta como livro, mesmo
+  PDF ou etiqueta livro, na contagem e no marcador.
+- Nome limpo na exibicao: "Pr Ncipe"/"Exup Ry"
+  quebrados voltam "Principe"/"Exupery" com acento;
+  o guardado no banco nao muda.
+- Prova com a lista real do pai: 7 no total, aqui 4
+  (Crime, Pequeno Principe, Sonho de Uma Noite de
+  Verao, Dom Quixote), Turquesa 3 (Odisseia, Orgulho
+  e Preconceito, Dracula).
