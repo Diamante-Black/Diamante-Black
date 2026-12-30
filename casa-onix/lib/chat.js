@@ -133,3 +133,144 @@ async function responderChat(armario, pergunta, nivel = "so_pai") {
 }
 
 module.exports = { responderChat };
+
+// Ajuste Turquesa 2026-12-30: formato exato da porta cliente.
+// Corpo {mensagem,nivel,contexto_onix,historico}; timeout 90s;
+// resposta {ok,resposta,cerebro,pedacos_usados,inventario,
+// busca_conjunta}; erro {ok:false,erro} vira fallback honesto.
+function historicoLimpo(historico) {
+  if (!Array.isArray(historico)) return [];
+  return historico.slice(-10)
+    .map((h) => ({
+      pergunta: String((h && h.pergunta) || "").slice(0, 1000),
+      resposta: String((h && h.resposta) || "").slice(0, 2000),
+    }))
+    .filter((h) => (h.pergunta || h.resposta) &&
+      !SEGREDO.test(h.pergunta) && !SEGREDO.test(h.resposta));
+}
+async function chamarCerebroCasa(pergunta, trechos, nivel, historico) {
+  const base = process.env.CASA_TURQUESA_URL;
+  const chave = process.env.DIAMANTE_BLACK_KEY;
+  if (!base || !chave) return null;
+  const caminho = process.env.CASA_CHAT_CAMINHO ||
+    "/cliente/diamante-black/conversar";
+  const espera = Number(process.env.CASA_CHAT_TIMEOUT_MS) || 90000;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), espera);
+  try {
+    const resposta = await fetch(base.replace(/\/+$/, "") + caminho, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-diamante-black-key": chave,
+      },
+      body: JSON.stringify({
+        mensagem: pergunta,
+        nivel,
+        contexto_onix: (trechos || []).slice(0, 6).map((t) => ({
+          titulo: t.titulo, trecho: String(t.trecho || "").slice(0, 2000),
+          ordem: t.ordem, nivel: t.nivel || nivel,
+        })),
+        historico: historicoLimpo(historico),
+      }),
+      signal: controle.signal,
+    });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || dados.ok === false)
+      throw new Error(dados.erro || ("Casa respondeu " + resposta.status));
+    if (!dados.resposta) throw new Error("Casa respondeu sem texto");
+    return dados;
+  } catch (erro) {
+    if (erro.name === "AbortError")
+      throw new Error("cerebro nao respondeu em " + Math.round(espera / 1000) + "s");
+    throw erro;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+function respostaDoCerebro(dados, reserva) {
+  return {
+    ...reserva,
+    resposta: String(dados.resposta),
+    cerebro_ligado: true,
+    cerebro: dados.cerebro || null,
+    pedacos_usados: Array.isArray(dados.pedacos_usados)
+      ? dados.pedacos_usados.length : reserva.pedacos_usados,
+    pedacos_casa: dados.pedacos_usados || [],
+    inventario: dados.inventario ?? null,
+    busca_conjunta: dados.busca_conjunta || null,
+  };
+}
+async function responderChatAjustado(armario, pergunta, nivel = "so_pai", historico) {
+  pergunta = String(pergunta || "").trim().slice(0, 1000);
+  if (!pergunta) return { erro: "pergunta vazia" };
+  if (SEGREDO.test(pergunta))
+    return { erro: "segredo nao vai no chat nem para o cerebro" };
+
+  if (ehContagem(pergunta)) {
+    const docs = await armario.documentosPorNivel(nivel);
+    const querLivros = /livro/.test(limpo(pergunta));
+    const escolhidos = querLivros ? docs.filter(ehLivro) : docs;
+    const nomes = escolhidos.map((d) => nomeBonito(d.titulo));
+    const reserva = {
+      pedacos_usados: 0, documentos_usados: nomes,
+      total_armario_onix: escolhidos.length,
+    };
+    let falha = null;
+    try {
+      const dados = await chamarCerebroCasa(pergunta, [], nivel, historico);
+      if (dados) return respostaDoCerebro(dados, reserva);
+    } catch (erro) { falha = erro.message; }
+    const rotulo = querLivros ? "livro(s)" : "documento(s)";
+    return {
+      ...reserva, cerebro_ligado: false,
+      resposta: "Aqui no meu armário tem " + escolhidos.length + " " + rotulo +
+        (nomes.length ? ": " + nomes.join(", ") + "." : ".") +
+        " Isso é só o armário do Ônix; os da Casa da Turquesa entram " +
+        "quando o cérebro estiver ligado aqui." +
+        (falha ? " O cérebro falhou agora (" + falha + "), sem inventar." : ""),
+    };
+  }
+
+  if (ehPedidoImagem(pergunta)) {
+    const imagem = await armario.buscarImagem(pergunta, nivel);
+    if (imagem) return {
+      resposta: "Achei no armário: " + nomeBonito(imagem.documento_titulo || imagem.titulo) +
+        (imagem.pagina ? ", página " + imagem.pagina : "") + ". Tá aí embaixo.",
+      cerebro_ligado: false, pedacos_usados: 0,
+      documentos_usados: [imagem.documento_titulo || imagem.titulo],
+      imagem: { id: imagem.id, titulo: imagem.titulo, pagina: imagem.pagina },
+    };
+  }
+
+  const { achados } = await armario.buscarInteiro(pergunta, nivel, 6);
+  const documentos = [...new Set(achados.map((a) => a.titulo))];
+  const trechos = achados.map((a) => ({
+    titulo: a.titulo, trecho: a.trecho, ordem: a.ordem, nivel: a.nivel,
+  }));
+  const reserva = {
+    pedacos_usados: achados.length, documentos_usados: documentos,
+  };
+  let falha = null;
+  try {
+    const dados = await chamarCerebroCasa(pergunta, trechos, nivel, historico);
+    if (dados) return respostaDoCerebro(dados, reserva);
+  } catch (erro) { falha = erro.message; }
+  if (!achados.length) return {
+    ...reserva, cerebro_ligado: false,
+    resposta: "Não achei isso no meu armário, pai. Sem inventar: " +
+      "ou ainda não entrou aqui, ou tá com outro nome." +
+      (falha ? " O cérebro falhou agora (" + falha + ")." : ""),
+  };
+  const corpo = achados.map((a, i) =>
+    (i + 1) + ". De " + nomeBonito(a.titulo) + ": " +
+    a.trecho.replace(/\s+/g, " ").trim()).join("\n\n");
+  return {
+    ...reserva, cerebro_ligado: false, trechos,
+    resposta: (falha
+      ? "O cérebro da Casa falhou agora (" + falha + "). "
+      : "Ainda sem cérebro ligado aqui. ") +
+      "Estes são os trechos do armário:\n\n" + corpo,
+  };
+}
+module.exports = { responderChat: responderChatAjustado };

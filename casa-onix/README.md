@@ -46,3 +46,16 @@ final do livro, segredo barrado, correção virando regra, estado.
 - Sem essas variáveis, ou se a Casa falhar, o chat devolve
   os trechos do armário com aviso honesto, sem fingir IA.
 - Prova: `node testes/teste-chat.js` — 10 provas locais.
+
+## Ajuste Turquesa 2026-12-30
+- Porta cliente confirmada: `CASA_CHAT_CAMINHO` vale
+  `/cliente/diamante-black/conversar`; corpo exato
+  `{mensagem,nivel,contexto_onix,historico}`, teto 6 trechos
+  de 2000 caracteres e histórico de 10, espera de 90s.
+- `GET /documentos` filtra por `?nivel=` ou cabeçalho
+  `x-diamante-nivel` e devolve `formato` e
+  `quantidade_pedacos`; admin sem nível vê tudo.
+- `POST /buscar` aceita `x-diamante-nivel` e achado pode
+  trazer `imagem_id`. Ligação segue rebaixada para família:
+  item 4 só depois do "pode" separado do pai.
+- Prova: `node testes/teste-ajuste-turquesa.js`.

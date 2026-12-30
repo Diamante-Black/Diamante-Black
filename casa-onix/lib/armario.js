@@ -302,6 +302,33 @@ class Armario {
   }
 }
 
+// Ajuste Turquesa 2026-12-30: documentos filtrados por nivel no
+// formato da contagem e busca com imagem_id (campo extra livre).
+// Item 4 NAO liberado: quem chama rebaixa a ligacao antes daqui.
+function formatoDe(d) {
+  const nome = String(d.fonte || d.titulo || "");
+  const achou = nome.match(/\.([a-z0-9]+)$/i);
+  return achou ? achou[1].toLowerCase() : "texto";
+}
+Armario.prototype.documentosFiltrados = async function (nivelQuemPergunta) {
+  const docs = nivelQuemPergunta
+    ? await this.documentosPorNivel(nivelQuemPergunta)
+    : (await this.documentosPorNivel("so_pai")).reverse();
+  return docs.map((d) => ({ ...d, formato: formatoDe(d) }));
+};
+Armario.prototype.buscarComImagem = async function (
+  pergunta, nivelQuemPergunta = "familia", limite = 6) {
+  const resultado = await this.buscar(pergunta, nivelQuemPergunta, limite);
+  if (!resultado.achados.length) return resultado;
+  const imagens = await this.listarImagens(nivelQuemPergunta, 50);
+  for (const achado of resultado.achados) {
+    const imagem = imagens.find((i) =>
+      i.documento_titulo === achado.titulo || i.titulo === achado.titulo);
+    if (imagem) achado.imagem_id = imagem.id;
+  }
+  return resultado;
+};
+
 function ficha(d) {
   return {
     id: d.id, titulo: d.titulo, fonte: d.fonte, nivel: d.nivel,
