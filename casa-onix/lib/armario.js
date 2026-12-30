@@ -281,6 +281,13 @@ class Armario {
         i.pagina === 1 ? "capa pagina 1" : ""].join(" "));
       let pontos = termos.filter((t) => corpo.includes(t)).length;
       if (termos.includes("capa") && i.pagina === 1) pontos += 3;
+      // Foto do pai 2026-12-30: se a mesma foto entrou antes
+      // sem titulo (nome de arquivo) e depois com titulo dado,
+      // a copia com titulo/etiqueta ganha o empate e e ela que
+      // volta na tela, com o nome que o pai deu.
+      if (pontos && !/\.(jpe?g|png|webp|gif|heic|heif)$/i
+        .test(String(i.titulo || ""))) pontos += 2;
+      if (pontos && (i.etiquetas || []).length) pontos += 1;
       if (pontos && (!melhor || pontos > melhor.pontos))
         melhor = { ...fichaImagem(i), pontos };
     };

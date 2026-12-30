@@ -171,7 +171,7 @@ async function enviarChat(){
     if(d.pedacos_usados)partes.push(d.pedacos_usados+' pedaço(s) do armário');
     if(d.documentos_usados&&d.documentos_usados.length)
       partes.push('de: '+d.documentos_usados.join(', '));
-    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':'ainda sem cérebro ligado aqui')));
+    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':(d.origem_resposta==='foto_armario'?'foto do armário':'ainda sem cérebro ligado aqui'))));
     if(d.historico_trocas)partes.push('lembrando '+d.historico_trocas+' troca(s)');
     meta.textContent=partes.join(' · ');
     if(d.imagem&&d.imagem.id){
@@ -308,7 +308,7 @@ async function enviarChat(){
     if(d.pedacos_usados)partes.push(d.pedacos_usados+' pedaço(s) do armário');
     if(d.documentos_usados&&d.documentos_usados.length)
       partes.push('de: '+d.documentos_usados.join(', '));
-    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':'ainda sem cérebro ligado aqui')));
+    partes.push(d.cerebro_ligado?'cérebro da Casa ligado':(d.origem_resposta==='inventario_conjunto'?'conta dos dois armários juntos':(d.origem_resposta==='inventario_local'?'conta só deste armário':(d.origem_resposta==='foto_armario'?'foto do armário':'ainda sem cérebro ligado aqui'))));
     if(d.historico_trocas)partes.push('lembrando '+d.historico_trocas+' troca(s)');
     meta.textContent=partes.join(' · ');
     mostrarFontesChat(d.pesquisa);

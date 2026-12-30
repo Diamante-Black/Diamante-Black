@@ -814,3 +814,73 @@ async function responderChatVisao(
   return resultado;
 }
 module.exports = { responderChat: responderChatVisao };
+
+// Foto do pai do jeito dele 2026-12-30: prova real no Poco,
+// ele salvou a foto como "pai criador mestre Anderson" e
+// pediu "cade teu pai criador manda ai" -- nao voltou foto,
+// porque o pedido so era reconhecido com as palavras foto/
+// imagem/capa. Pedindo de outro jeito, com "imagem a foto",
+// voltou a foto certa, mas chamada pelo nome do arquivo e
+// com recado "ainda sem cerebro ligado aqui" embaixo.
+// Agora: cade/manda/mostra/quero ver + pai/criador/foto/
+// imagem devolve a foto guardada por titulo/etiqueta, sem
+// exigir a palavra foto quando ele pede a pessoa guardada.
+// Pergunta normal sobre o pai ("quem e teu pai") continua
+// conversa com o cerebro, nao foto. Contagem nao muda.
+function ehPedidoFotoDoPai(pergunta) {
+  const p = limpo(pergunta);
+  if (ehContagem(p)) return false;
+  if (ehPedidoImagem(p)) return true;
+  const pede = /(cade|manda|mostra|quero ver|me mostra|traz|envia|passa ai|passa a)/.test(p);
+  const alvo = /(pai|criador|mestre|anderson)/.test(p);
+  return pede && alvo;
+}
+function nomeFotoExibido(imagem) {
+  const titulo = String(imagem.titulo || "").trim();
+  const documento = String(imagem.documento_titulo || "").trim();
+  // Titulo dado pelo pai manda; nome de arquivo so aparece
+  // quando nao ha titulo dado nem etiqueta pra chamar.
+  // Pagina de PDF continua pelo titulo do documento.
+  if (documento && imagem.pagina) return nomeBonito(documento);
+  if (titulo && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(titulo))
+    return nomeBonito(titulo);
+  const etiquetas = (imagem.etiquetas || []).filter(Boolean);
+  if (etiquetas.length) return nomeBonito(etiquetas.join(" "));
+  return nomeBonito(documento || titulo);
+}
+async function responderChatFotoPai(
+  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (fotoBruta || !texto || SEGREDO.test(texto) ||
+      !ehPedidoFotoDoPai(texto))
+    return responderChatVisao(
+      armario, pergunta, nivel, historicoPassado, fotoBruta);
+  const imagem = await armario.buscarImagem(texto, nivel);
+  if (!imagem)
+    return responderChatVisao(
+      armario, pergunta, nivel, historicoPassado, fotoBruta);
+  const nome = nomeFotoExibido(imagem);
+  const resultado = {
+    resposta: "Achei no armário: " + nome +
+      (imagem.pagina ? ", página " + imagem.pagina : "") +
+      ". Tá aí embaixo.",
+    cerebro_ligado: false,
+    origem_resposta: "foto_armario",
+    pedacos_usados: 0,
+    documentos_usados: [nome],
+    imagem: { id: imagem.id, titulo: nome, pagina: imagem.pagina },
+  };
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: texto, resposta: resultado.resposta, nivel,
+      origem: "imagem_armario",
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+module.exports = { responderChat: responderChatFotoPai };

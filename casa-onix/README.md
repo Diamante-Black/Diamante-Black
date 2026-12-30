@@ -231,3 +231,27 @@ final do livro, segredo barrado, correção virando regra, estado.
   respeitando nível, sem frase exata.
 - Prova: `node testes/teste-etiqueta-imagem.js` — 7
   provas locais, mais as antigas inteiras.
+
+## Foto do pai do jeito dele (2026-12-30)
+
+- Prova real no Poco: ele salvou a foto como "pai criador
+  mestre Anderson", pediu "cadê teu pai criador manda aí" e
+  não voltou foto, porque o pedido só era reconhecido com
+  as palavras foto/imagem/capa. Pedindo com "imagem a foto"
+  voltou, mas chamada pelo nome do arquivo e com recado
+  "ainda sem cérebro ligado aqui" embaixo.
+- Agora cadê/manda/mostra/quero ver + pai/criador/foto/
+  imagem devolve a foto guardada por título/etiqueta, sem
+  exigir a palavra foto quando ele pede a pessoa guardada.
+  "Quem é teu pai" continua conversa, não foto; contagem
+  de livros/documentos não muda.
+- A resposta chama a foto pelo título dado na ficha (e o
+  "de:" da tela também), não pelo nome do arquivo. Cópia
+  antiga sem título não ganha o empate da cópia com título
+  dado; reenvio com título/etiquetas atualiza a ficha sem
+  duplicar.
+- Recado embaixo dessa resposta: "foto do armário", sem
+  dizer que o cérebro está desligado quando ele está ligado.
+- Prova: `node testes/teste-foto-pai.js` — 12 provas
+  locais com as frases reais do pai, mais as antigas
+  inteiras.
