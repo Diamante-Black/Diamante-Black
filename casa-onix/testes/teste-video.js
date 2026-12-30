@@ -179,9 +179,9 @@ async function perguntar(pergunta, chave = ADMIN, nivel) {
       !contagem.corpo.video);
 
     const pagina = await (await fetch(BASE + "/")).text();
-    prova("tela com player, accept de video e limite honesto",
+    prova("tela com player, accept de video e comentario curto do pai",
       pagina.includes('id="chat-video"') &&
-      pagina.includes(".mp4") && pagina.includes("512 MB"));
+      pagina.includes(".mp4") && pagina.includes("vídeos até 5 minutos, imagens só") && !pagina.includes("512 MB"));
   } finally {
     servidor.kill();
     fs.rmSync(caminhoVideo, { force: true });

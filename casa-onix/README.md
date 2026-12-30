@@ -461,3 +461,21 @@ ausente da resposta aberta, porcento certo, ultimos so
 com admin, tela compacta sem lista de titulos, outras
 portas 401 sem chave. Antigas inteiras verdes. Sem
 variavel nova obrigatoria.
+
+## Tela limpa com grupos neon (2026-12-30, pedido do pai)
+
+So visual/texto, nenhuma funcao muda:
+- public/index.html 458 -> 481 linhas: comentarios longos
+  sairam (subtitulo, exemplos de livros no chat, limite
+  longo do video, historico longo). Enviar arquivo fica
+  so com "PDF TXT ZIP videos ate 5 minutos, imagens so".
+  Chat fica so "Chat — converse com Diamante Black".
+- Cada ferramenta no seu grupo com borda neon azul
+  florescente: Chave, Memoria, Alimentar texto, Buscar,
+  Enviar arquivo, Chat, Historico, Resultado (8 grupos).
+- Nenhum id, funcao, porta ou comportamento mudou.
+- Assercoes ajustadas por ordem do pai: teste-pwa confere
+  o titulo novo do chat; teste-video confere o comentario
+  curto e a ausencia do limite longo na tela.
+Prova local testes/teste-tela-grupos.js 17/17 e todas as
+19 suites antigas verdes. Sem variavel nova.

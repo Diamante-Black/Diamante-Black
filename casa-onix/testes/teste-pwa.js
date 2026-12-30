@@ -55,7 +55,7 @@ servidor.listen(0, async () => {
     tela.includes('rel="apple-touch-icon"') &&
     tela.includes("serviceWorker"));
   confere("tela continua com chave salva e chat",
-    tela.includes("Salvar chave") && tela.includes("Chat de teste"));
+    tela.includes("Salvar chave") && tela.includes("Chat — converse com Diamante Black"));
 
   for (const caminho of ["/icone-512.png", "/icone-192.png",
     "/icone-maskable-512.png", "/manifest.webmanifest", "/sw.js"]) {
