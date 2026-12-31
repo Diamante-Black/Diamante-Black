@@ -3456,3 +3456,60 @@ module.exports = { ...module.exports,
         nivel, canal));
   },
 };
+
+// =================================================
+// Ensino pela conversa (prova do pai, 2026-12-31
+// 14:49-14:55): ensinou o bolo, corrigiu pra quatro
+// ovos e ele enrolou sem responder quatro, porque
+// ensinar pela conversa nao salvava nada. Agora
+// aprende:/guarda isso:/corrige: o certo e... e a
+// correcao natural curta depois de ensinar salvam de
+// verdade nas regras, conferido gravado antes de
+// dizer que anotou. Vale no chat da casa e no
+// WhatsApp privado: os dois passam por aqui.
+// So acrescentando: envolve os de cima.
+// =================================================
+const ensinoConversa = require("./ensino");
+async function registrarEnsino(armario, pergunta, nivel, resultado) {
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: String(pergunta || "")
+        .replace(/^\[citando: "[^"]*"\]\s*/, ""),
+      resposta: resultado.resposta,
+      nivel: nivel || "so_pai",
+      origem: resultado.origem_resposta });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch { resultado.historico_guardado = false; }
+  return resultado;
+}
+async function tentarEnsinoConversa(armario, pergunta, nivel) {
+  let resultado = null;
+  try {
+    resultado = await ensinoConversa.tentarEnsinar(
+      armario, pergunta, nivel || "so_pai");
+  } catch { resultado = null; }
+  if (!resultado) return null;
+  return registrarEnsino(armario, pergunta, nivel, resultado);
+}
+const chatAntesEnsino = module.exports.responderChat;
+const whatsAntesEnsino = module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta, nivel,
+      historico, foto, anexo) => {
+    if (!foto && !anexo) {
+      const ensino = await tentarEnsinoConversa(
+        armario, pergunta, nivel);
+      if (ensino) return ensino;
+    }
+    return chatAntesEnsino(armario, pergunta,
+      nivel, historico, foto, anexo);
+  },
+  responderWhatsAppRapido: async (
+      armario, pergunta, nivel, canal) => {
+    const ensino = await tentarEnsinoConversa(
+      armario, pergunta, nivel);
+    if (ensino) return ensino;
+    return whatsAntesEnsino(armario, pergunta, nivel, canal);
+  },
+};

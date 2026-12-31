@@ -105,6 +105,13 @@ class Armario {
     certo = String(certo || "").slice(0, 1000);
     if (!certo.trim()) return { erro: "correcao vazia" };
     if (!semSegredo(errado, certo)) return { erro: "segredo nao entra no armario" };
+    // Ensino repetido nao empilha regra igual: devolve
+    // a que ja esta gravada (conferida no armario).
+    const existente = this.db
+      ? await this.col("regras").findOne({ errado, certo, nivel })
+      : this.regras.find((r) => r.errado === errado &&
+          r.certo === certo && r.nivel === nivel);
+    if (existente) return { regra: existente, duplicado: true };
     const regra = {
       id: crypto.randomUUID(), errado, certo, nivel,
       data: new Date().toISOString(), estado: "ativa", versao: 1,
