@@ -471,6 +471,39 @@ const servidor = http.createServer(async (req, res) => {
         "cache-control": "private, no-store" });
       return res.end(texto);
     }
+    // Narracao Edge TTS (pacote da Cristal, 2026-12-31),
+    // adaptado sem express: so admin, voz Antonio Brasil
+    // masculina natural e o padrao do pai.
+    if (url.pathname === "/api/narracao/vozes" &&
+        req.method === "GET") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      const narracao = require("./lib/narracao");
+      return responder(res, 200, {
+        vozes: Object.entries(narracao.VOZES)
+          .map(([id, v]) => ({ id, ...v })),
+        padrao: narracao.VOZ_ANTONIO });
+    }
+    if (url.pathname === "/api/narracao" &&
+        req.method === "POST") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      const corpo = await lerCorpo(req);
+      const narracao = require("./lib/narracao");
+      try {
+        const audio = await narracao.gerarNarracao(
+          corpo.texto, { voz: corpo.voz,
+            velocidade: corpo.velocidade });
+        if (!audio)
+          return responder(res, 400,
+            { erro: "texto vazio ou teto do dia" });
+        res.writeHead(200, { "content-type": "audio/mpeg",
+          "content-length": audio.length,
+          "cache-control": "private, max-age=3600" });
+        return res.end(audio);
+      } catch {
+        return responder(res, 502,
+          { erro: "voz nao respondeu, tenta de novo" });
+      }
+    }
     // Bibliotecario Gemini 2026-12-30: porta admin de
     // teste, chama a Gemini de verdade com a variavel
     // GEMINI_API_KEY do Render e responde so ok/erro

@@ -1129,3 +1129,7 @@ OGG/Opus com ffmpeg. Voz final masculina: o pai vai
 trazer o material; troca em GEMINI_VOZ_NOME no Render
 ou encaixa no lib/voz.js. Falhou: avisa honesto.
 Teste: teste-voz-falada.js.
+Voz final (2026-12-31): Antonio Brasil masculina natural
+(Edge TTS da Cristal, lib/narracao.js sem express, rota
+admin POST /api/narracao e GET /api/narracao/vozes).
+WhatsApp: nota de voz com Antonio; Gemini TTS reserva.

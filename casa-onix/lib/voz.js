@@ -83,10 +83,63 @@ function pcmPraOgg(pcm) {
   });
 }
 
+// MP3 (Edge TTS) -> OGG/Opus, nota de voz do WhatsApp.
+function mp3PraOgg(mp3) {
+  return new Promise((resolve, reject) => {
+    const processo = spawn(caminhoFfmpeg(), [
+      "-i", "pipe:0", "-c:a", "libopus", "-b:a", "32k",
+      "-f", "ogg", "pipe:1",
+    ], { stdio: ["pipe", "pipe", "ignore"] });
+    const pedacos = [];
+    let tamanho = 0;
+    const relogio = setTimeout(() => {
+      processo.kill("SIGKILL");
+      reject(new Error("conversao de voz demorou demais"));
+    }, 60000);
+    processo.stdout.on("data", (p) => {
+      tamanho += p.length;
+      if (tamanho <= TETO_AUDIO_BYTES) pedacos.push(p);
+    });
+    processo.on("error", (erro) => {
+      clearTimeout(relogio);
+      reject(erro);
+    });
+    processo.on("close", (codigo) => {
+      clearTimeout(relogio);
+      if (codigo !== 0 || !pedacos.length ||
+          tamanho > TETO_AUDIO_BYTES)
+        return reject(new Error("conversao de voz falhou"));
+      resolve(Buffer.concat(pedacos));
+    });
+    processo.stdin.end(mp3);
+  });
+}
+
+// Voz final do pai (2026-12-31): Antonio, Brasil
+// masculina natural (Edge TTS da Cristal, sem chave).
+// Se o Edge nao responder, Gemini TTS de reserva pra
+// ele nunca ficar mudo. Devolve OGG ou null honesto.
+async function gerarVoz(texto, opcoes = {}) {
+  const fala = textoPraFalar(texto);
+  if (!fala) return null;
+  try {
+    const gerar = opcoes.gerarNarracao ||
+      require("./narracao").gerarNarracao;
+    const mp3 = await gerar(fala, { tts: opcoes.tts });
+    if (mp3 && mp3.length) {
+      const ogg = await (opcoes.converterMp3 || mp3PraOgg)(mp3);
+      if (ogg && ogg.length) return {
+        dados: ogg, mimetype: "audio/ogg; codecs=opus",
+        voz: "Antonio" };
+    }
+  } catch { /* cai pra reserva Gemini */ }
+  return gerarVozGemini(texto, opcoes);
+}
+
 // Pede a voz pra Gemini, rodando pra segunda chave se a
 // primeira limitar/falhar. Devolve { dados, mimetype }
 // OGG pronto pra nota de voz, ou null honesto.
-async function gerarVoz(texto, opcoes = {}) {
+async function gerarVozGemini(texto, opcoes = {}) {
   const fala = textoPraFalar(texto);
   if (!fala) return null;
   const buscar = opcoes.fetch || fetch;
@@ -148,5 +201,5 @@ function querVoz(textoBruto, tipo) {
     .test(t);
 }
 
-module.exports = { gerarVoz, textoPraFalar, querVoz,
-  pcmPraOgg, TETO_LETRAS_FALA };
+module.exports = { gerarVoz, gerarVozGemini, textoPraFalar,
+  querVoz, pcmPraOgg, mp3PraOgg, TETO_LETRAS_FALA };

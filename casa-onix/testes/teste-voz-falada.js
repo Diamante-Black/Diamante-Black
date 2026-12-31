@@ -55,6 +55,7 @@ const msg = (de, texto, tipo) => ({
   {
     let chamadas = 0;
     const voz = await gerarVoz("Fala, pai!", {
+      gerarNarracao: async () => { throw new Error("edge fora"); },
       chaves: ["chave-falsa-1", "chave-falsa-2"],
       fetch: async (url, opcoes) => {
         chamadas++;
@@ -77,7 +78,30 @@ const msg = (de, texto, tipo) => ({
       chamadas === 2);
   }
   confere("sem chave: null honesto",
-    await gerarVoz("oi", { chaves: [] }) === null);
+    await gerarVoz("oi", { chaves: [],
+      gerarNarracao: async () => null }) === null);
+
+  // Antonio (Edge da Cristal) e a voz principal.
+  {
+    const { gerarNarracao, VOZ_ANTONIO } =
+      require("../lib/narracao");
+    let vozPedida = "";
+    const mp3 = await gerarNarracao("Fala, pai!", {
+      tts: { generate: async (texto, voz) => {
+        vozPedida = voz;
+        return { audio: Buffer.from("mp3-falso") };
+      } } });
+    confere("narracao padrao e Antonio Brasil masculina",
+      VOZ_ANTONIO === "pt-BR-AntonioNeural" &&
+      vozPedida === VOZ_ANTONIO && mp3.length > 0);
+    const voz = await gerarVoz("Fala, pai!", {
+      gerarNarracao: async () => Buffer.from("mp3"),
+      converterMp3: async () => Buffer.from("OggS-antonio"),
+    });
+    confere("voz principal Antonio vira nota de voz",
+      !!voz && voz.voz === "Antonio" &&
+      voz.dados.toString() === "OggS-antonio");
+  }
 
   // PCM de verdade -> OGG de verdade (ffmpeg local).
   {
