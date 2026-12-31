@@ -46,6 +46,39 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 .cartoes div{flex:1 1 30%;border:1px solid #00cfff;border-radius:12px;padding:8px;text-align:center;font-size:14px}
 #whats-logs{max-height:220px;overflow:auto;font-size:13px;text-align:left}
 #whats-pairing{font-size:28px;letter-spacing:3px;text-align:center;color:#9fe8b1}
+
+/* Painel neon Biblioteca + marcador (pedido do pai,
+   estilo da imagem de referencia, so CSS leve) */
+.painel-neon{background:linear-gradient(145deg,#04102e,#0a0630 60%,#02131c);
+border:1px solid #00cfff;border-radius:18px;padding:12px;margin:10px 0;
+box-shadow:0 0 14px rgba(0,207,255,.45),inset 0 0 18px rgba(124,58,237,.25)}
+.painel-topo{display:flex;align-items:center;gap:10px}
+.painel-topo img{width:54px;height:54px;border-radius:50%;object-fit:cover;
+border:2px solid #00cfff;box-shadow:0 0 10px rgba(0,207,255,.8)}
+.painel-titulo{font-size:19px;font-weight:800;line-height:1.15}
+.painel-titulo span{color:#38e1ff}
+.painel-sub{color:#b9c9ff;font-size:13px}
+.painel-estado{font-size:24px;font-weight:800;margin:10px 0 2px;color:#4ade80}
+.painel-estado.pausa{color:#facc15}.painel-estado.fim{color:#38e1ff}
+.painel-linha{display:flex;justify-content:space-between;gap:8px;
+font-size:14px;color:#dbeafe;margin:8px 0 4px}
+.barra-neon{height:16px;border-radius:99px;background:#12203f;overflow:hidden;
+border:1px solid rgba(0,207,255,.5)}
+.barra-neon i{display:block;height:100%;border-radius:99px;
+background:linear-gradient(90deg,#22c55e,#a3e635);
+box-shadow:0 0 12px rgba(74,222,128,.9);transition:width .6s}
+.painel-cartoes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+.painel-cartoes.seis{grid-template-columns:repeat(3,1fr)}
+.painel-cartao{border:1px solid rgba(0,207,255,.65);border-radius:12px;
+padding:8px 2px;text-align:center;background:rgba(2,19,44,.75)}
+.painel-cartao b{display:block;font-size:21px;line-height:1.1;color:#fff}
+.painel-cartao small{font-size:11px;color:#b9c9ff;line-height:1.2;display:block}
+.painel-rodape{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+font-size:12px;color:#b9c9ff;border-top:1px solid rgba(0,207,255,.35);
+padding-top:8px;margin-top:8px}
+.painel-rodape b{color:#38e1ff;font-size:14px}
+.painel-cotas{font-size:13px;line-height:1.55;color:#dbeafe;white-space:pre-wrap}
+#memoria-barra{width:100%;height:14px;display:block;accent-color:#22c55e}
 </style>
 </head>
 <body>
@@ -80,8 +113,13 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 </section>
 <section class="grupo" data-abas="sempre memoria">
 <h2>📊 Memória</h2>
-<div id="memoria-marcador" style="font-size:14px">
-<progress id="memoria-barra" max="100" value="0" style="width:100%;height:8px;display:block"></progress>
+<div id="memoria-marcador" class="painel-neon">
+<div class="painel-topo"><div>
+<div class="painel-titulo">💎 Marcador de <span>memória</span></div>
+<div class="painel-sub">Uso real do banco, contando sozinho</div>
+</div></div>
+<progress id="memoria-barra" max="100" value="0"></progress>
+<div id="memoria-cartoes" class="painel-cartoes seis"></div>
 <span id="memoria-texto">📊 contando a memória…</span>
 </div>
 </section>
@@ -106,10 +144,16 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <p id="recado-arquivo"></p>
 <button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
 <img id="ultima-imagem" alt="Última imagem guardada no armário">
-<h3>📚 Biblioteca da Gemini</h3>
+<div class="painel-neon">
+<div class="painel-topo">
+<img src="/cara-diamante-black.png" alt="Diamante Black">
+<div><div class="painel-titulo">💎 Biblioteca da <span>Gemini</span></div>
+<div class="painel-sub">Robô indexador — organizando seu acervo</div></div>
+</div>
 <button onclick="varrerBiblioteca()">🔍 Varrer biblioteca</button>
 <button onclick="organizarBiblioteca()">Organizar e ver andamento</button>
-<pre id="biblioteca-texto">Carregando andamento da biblioteca...</pre>
+<div id="biblioteca-texto">Carregando andamento da biblioteca...</div>
+</div>
 </section>
 <section class="grupo" data-abas="chat">
 <h2>💬 Chat — converse com Diamante Black</h2>
@@ -385,6 +429,21 @@ async function verMemoria(silencioso){
     if(typeof d.livros==='number'&&d.livros>0)
       partesContagem.unshift('📚 '+d.livros);
     const contagens=partesContagem.join(' · ');
+    const cartoes=document.getElementById('memoria-cartoes');
+    if(cartoes){
+      const q=n=>{const i=d.itens.find(x=>x.nome===n);
+        return i?i.quantidade:0;};
+      const cartao=(icone,numero,rotulo)=>
+        '<div class="painel-cartao">'+icone+'<b>'+numero+
+        '</b><small>'+rotulo+'</small></div>';
+      cartoes.innerHTML=
+        cartao('📚',typeof d.livros==='number'?d.livros:0,'Livros')+
+        cartao('📄',q('documentos'),'Documentos')+
+        cartao('🧩',q('pedacos'),'Pedaços')+
+        cartao('🖼️',q('imagens'),'Imagens')+
+        cartao('🎬',q('videos'),'Vídeos')+
+        cartao('💬',q('conversas_chat'),'Conversas');
+    }
     texto.textContent=(d.porcento>=70?'🔴':d.porcento>=50?'🟡':'🟢')+' '+
       mb(d.usado)+' de '+mb(d.limite)+' ('+d.porcento+'%)'+
       (contagens?' · '+contagens:'')+
@@ -453,7 +512,55 @@ function mostrarBiblioteca(d){
   if(v.parou_por)linhas.push('⏸️ '+v.parou_por);
   if(v.erro||d.erro)linhas.push('⚠️ '+(v.erro||d.erro));
   else if(!v.rodando)linhas.push('Ele continua sozinho, aos poucos.');
-  texto.textContent=linhas.join('\n');
+  const totalPedacos=d.pedacos[1]||0;
+  const prontosPedacos=d.pedacos[0]||0;
+  const pct=totalPedacos?Math.round(
+    prontosPedacos/totalPedacos*100):0;
+  const estadoPainel=estadoFundo==='pausado_limite'?
+      ['⏸️ Pausado no limite','pausa']:
+    estadoFundo==='pausado_erro'?['⏸️ Pausado por erro','pausa']:
+    estadoFundo==='finalizado'||(totalPedacos&&
+      prontosPedacos>=totalPedacos)?['✅ Finalizado','fim']:
+    v.rodando||estadoFundo==='varrendo'?
+      ['✅ Trabalhando...','']:['💎 Pronto pra varrer','fim'];
+  const geminiOk=(d.cotas||[]).filter((c,i)=>
+    c.tem_chave&&(d.gemini_estado||[])[i]==='ok').length;
+  const chamadas=(d.cotas||[]).reduce(
+    (soma,c)=>soma+(c.chamadas_hoje||0),0);
+  const cartao=(icone,numero,rotulo)=>
+    '<div class="painel-cartao">'+icone+'<b>'+numero+
+    '</b><small>'+rotulo+'</small></div>';
+  const retomada=v.pausa_ate?new Date(v.pausa_ate)
+    .toLocaleTimeString('pt-BR'):'—';
+  texto.innerHTML=
+    '<div class="painel-estado '+estadoPainel[1]+'">'+
+      estadoPainel[0]+'</div>'+
+    '<div class="painel-sub">Indexando e organizando '+
+      'seu conteúdo</div>'+
+    '<div class="painel-linha"><span>▦ Progresso</span>'+
+      '<b>'+prontosPedacos+' de '+totalPedacos+
+      ' pedaços · '+pct+'%</b></div>'+
+    '<div class="barra-neon"><i style="width:'+pct+
+      '%"></i></div>'+
+    '<div class="painel-cartoes">'+
+      cartao('📁',d.arquivos??'?','Arquivos')+
+      cartao('🖼️',d.imagens[0]+'/'+d.imagens[1],'Imagens')+
+      cartao('🎬',d.videos[0]+'/'+d.videos[1],'Vídeos')+
+      cartao('🤖',geminiOk+'/2','Gemini ok')+
+    '</div>'+
+    '<details><summary style="color:#8ea6d8;'+
+      'font-size:13px">detalhes (modelo, chamadas, '+
+      'limites)</summary><div class="painel-cotas">'+
+      linhas.join('\n').replace(/&/g,'&amp;')
+        .replace(/</g,'&lt;')+'</div></details>'+
+    '<div class="painel-rodape">'+
+      '<span>🕐 Retomada automática<br><b>'+retomada+
+      '</b></span>'+
+      '<span>📅 Chamadas Gemini hoje<br><b>'+chamadas+
+      '</b></span>'+
+      '<span>🕐 Última atualização<br><b>'+
+      new Date().toLocaleTimeString('pt-BR')+
+      '</b></span></div>';
 }
 async function chamarBiblioteca(caminho,metodo){
   const chave=document.getElementById('chave').value||

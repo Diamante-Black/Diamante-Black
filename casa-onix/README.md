@@ -1060,3 +1060,21 @@ segundo plano" + tela contando em tempo real.
   aparelho (localStorage aba-casa-onix) e restaurada
   ao carregar. Tela 1085->1099, teste 151->159
   linhas, prova 17/17.
+
+## Painel neon Biblioteca + marcador (2026-12-30)
+Ordem do pai com imagem de referencia: bloco simples
+era feio; painel novo estilo robo indexador, limpo.
+- Biblioteca: cara dele pequena, estado grande
+  (Trabalhando/Pausado/Finalizado), barra verde com
+  % real, cartoes arquivos/imagens/video/Gemini ok,
+  retomada automatica e ultima atualizacao.
+- Detalhe tecnico (modelo, chamadas, erros, 429)
+  escondido num "detalhes" fechado: nao enche os
+  olhos do pai, abre so se ele quiser.
+- Marcador de memoria no mesmo visual: barra de uso
+  e cartoes livros/documentos/pedacos/imagens/
+  videos/conversas, dados reais do /memoria.
+- So CSS/HTML leve, sem imagem pesada; ids, botoes,
+  polling de 2s e aba persistente intactos.
+- Linhas: tela 1099->1206, teste novo
+  teste-painel-neon.js com 60 linhas, prova 13/13.
