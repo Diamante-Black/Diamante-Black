@@ -2678,3 +2678,79 @@ module.exports = { ...module.exports,
     (await tentarRag(armario, pergunta, nivel)) ||
     whatsSemRag(armario, pergunta, nivel, canal),
 };
+
+// =================================================
+// Pagina conferida, legenda honesta (prova do pai,
+// 2026-12-30): pediu pagina 5 no WhatsApp e veio imagem
+// da pagina 1543 do Dom Quixote com legenda "Pagina 5..."
+// inventada. Regras novas, so acrescentando:
+// 1) legenda da alma nunca afirma pagina numerada;
+// 2) resultado com imagem de pagina diferente da pedida
+//    (inclusive na mensagem citada) perde a imagem e
+//    responde honesto, sem fingir pagina exata;
+// 3) pedido de pagina numerada continua deterministico
+//    no pedaco marcado; sem marca, pede reenvio do PDF.
+// =================================================
+function limparLegendaAlma(texto) {
+  const limpa = String(texto || "")
+    .split(/\n+/).map((l) => l.trim()).filter(Boolean)[0] || "";
+  const curta = limpa.replace(/^["“]|["”]$/g, "")
+    .replace(/\s+/g, " ").trim().slice(0, 180);
+  if (!curta || /arm[aá]rio/i.test(curta) ||
+      /achei no/i.test(curta) || SEGREDO.test(curta) ||
+      /p[aá]gina\s*\d/i.test(curta))
+    return null;
+  return curta;
+}
+function paginaNaFala(texto) {
+  const achou = limpo(texto)
+    .match(/pagina\s*(?:numero\s*)?(\d{1,5})/);
+  return achou ? Number(achou[1]) : null;
+}
+async function conferirPaginaResultado(
+    armario, pergunta, nivel, resultado) {
+  if (!resultado || resultado.erro) return resultado;
+  const pedida = paginaNaFala(pergunta);
+  if (!pedida) return resultado;
+  // Ja veio do caminho deterministico de pagina: confere.
+  if (resultado.origem_resposta === "pagina_bibliotecario")
+    return resultado;
+  const imagem = resultado.imagem;
+  if (imagem && Number(imagem.pagina) === pedida)
+    return resultado;
+  if (!imagem && !/p[aá]gina\s*\d/i.test(resultado.resposta || ""))
+    return resultado;
+  // Pagina nao conferida: tenta o caminho certo; se nao
+  // der, honesto sem imagem e sem legenda inventada.
+  const falaDele = String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  const direto = bibliotecario.paginaPedida(falaDele)
+    ? await responderPaginaDireto(armario, falaDele, nivel,
+        { canal: "conferencia" }).catch(() => null)
+    : null;
+  if (direto) return direto;
+  return {
+    ...resultado, imagem: undefined, video: undefined,
+    cerebro_ligado: false,
+    origem_resposta: "pagina_nao_conferida",
+    resposta: "Pai, não vou fingir a página " + pedida +
+      ": não achei ela marcada e conferida aqui. " +
+      "Reenvia o PDF pela aba Arquivo que eu marco as " +
+      "páginas e aí mando a página certa.",
+  };
+}
+const chatAntesConferencia = module.exports.responderChat;
+const whatsAntesConferencia =
+  module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta, nivel = "so_pai",
+      historico, foto, anexo) =>
+    conferirPaginaResultado(armario, pergunta, nivel,
+      await chatAntesConferencia(
+        armario, pergunta, nivel, historico, foto, anexo)),
+  responderWhatsAppRapido: async (
+      armario, pergunta, nivel = "so_pai", canal) =>
+    conferirPaginaResultado(armario, pergunta, nivel,
+      await whatsAntesConferencia(
+        armario, pergunta, nivel, canal)),
+};

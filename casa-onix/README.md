@@ -986,3 +986,29 @@ Agora /health mostra gemini_diagnostico com codigo HTTP e motivo curto
 de cada chave, e o botao mostra o mesmo (nunca valor de chave). Chave
 colada com espaco/aspas no Render e limpa antes de usar; se o modelo
 der 404, tenta gemini-2.5-flash e gemini-2.5-flash-lite de reserva.
+
+## Varredura + cotas + pagina conferida (2026-12-30)
+Ordem do pai: "Bote uma varredura, um botao para as
+Gemini varrer e mostre as cotas delas".
+- Botao "Varrer biblioteca" no bloco Biblioteca: rota
+  admin POST /biblioteca/varrer, lotes com teto (10
+  lotes de 20 pedacos + 4 midias por toque), um por
+  vez, sem duplicar vetor/descricao ja feita; tela
+  acompanha pelo /biblioteca/status e mostra prontos,
+  faltam e resultado organizado.
+- Cotas honestas: a API gratis do Google nao entrega
+  cota restante (dito na tela). Mostra estado/codigo/
+  modelo de cada chave, chamadas que nossa casa fez
+  hoje por chave (contador nosso no Mongo, colecao
+  gemini_uso, por dia America/Bahia), erros e ultimo
+  429 com hora. Teste ao subir tambem conta.
+- Pagina conferida: pedido pagina 5 devolveu imagem
+  da pagina 1543 com legenda inventada (prova do pai).
+  Imagem so volta com numero marcado igual ao pedido;
+  legenda da alma nunca afirma pagina numerada;
+  resultado com pagina nao conferida perde a imagem e
+  responde honesto pedindo reenvio do PDF.
+- Linhas: server 566->589, rag 334->565, chat
+  2680->2756, armario 811->832, tela 986->1039,
+  teste novo 154 linhas. Prova nova 16/16 (Gemini
+  falsa); 45 suites verdes no total.

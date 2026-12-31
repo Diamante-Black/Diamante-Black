@@ -51,6 +51,13 @@ async function testarGeminiAoSubir() {
             : String(resultado.motivo || resultado.recado || "")
                 .slice(0, 180) };
     diagnosticoGemini = [diag(r.primeira), diag(r.segunda)];
+    // Teste tambem conta como chamada nossa do dia.
+    if (r.primeira && !r.primeira.sem_chave)
+      await rag.registrarUso(armario, 0,
+        r.primeira.modelo, r.primeira.codigo);
+    if (r.segunda && !r.segunda.sem_chave)
+      await rag.registrarUso(armario, 1,
+        r.segunda.modelo, r.segunda.codigo);
   } catch { estadoGemini = ["erro", "erro"]; }
   return estadoGemini;
 }
@@ -479,12 +486,28 @@ const servidor = http.createServer(async (req, res) => {
     // adiantar a organizacao, so admin.
     if (url.pathname === "/biblioteca/status" && req.method === "GET") {
       if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
-      return responder(res, 200, await rag.situacao(armario));
+      // Cotas honestas: estado/modelo do teste ao subir
+      // junto do contador nosso (rag.situacao).
+      return responder(res, 200, {
+        ...(await rag.situacao(armario)),
+        gemini_estado: estadoGemini,
+        gemini_diagnostico: diagnosticoGemini });
     }
     if (url.pathname === "/biblioteca/organizar" && req.method === "POST") {
       if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
       rag.organizar(armario); // segue em segundo plano
       return responder(res, 200, await rag.situacao(armario));
+    }
+    // Varredura do botao (ordem do pai, 2026-12-30):
+    // varre em lotes em segundo plano; a tela acompanha
+    // pelo /biblioteca/status ate rodando virar false.
+    if (url.pathname === "/biblioteca/varrer" && req.method === "POST") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      rag.varrer(armario).catch(() => {});
+      return responder(res, 200, {
+        ...(await rag.situacao(armario)),
+        gemini_estado: estadoGemini,
+        gemini_diagnostico: diagnosticoGemini });
     }
     // WhatsApp 2026-12-30: portas so admin, QR nunca
     // publico. Salvar numeros, ver status/QR, gerar QR e

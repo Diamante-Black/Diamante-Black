@@ -107,6 +107,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
 <img id="ultima-imagem" alt="Última imagem guardada no armário">
 <h3>📚 Biblioteca da Gemini</h3>
+<button onclick="varrerBiblioteca()">🔍 Varrer biblioteca</button>
 <button onclick="organizarBiblioteca()">Organizar e ver andamento</button>
 <pre id="biblioteca-texto">Toque para ver.</pre>
 </section>
@@ -404,20 +405,72 @@ function mostrarBaixar(arquivo,chave){
     link.click();
   };
 }
-async function organizarBiblioteca(){
-  const chave=document.getElementById('chave').value;
+function mostrarBiblioteca(d){
   const texto=document.getElementById('biblioteca-texto');
-  if(!chave){texto.textContent='Cola e salva a chave primeiro';return;}
+  const v=d.varredura||{};
+  const linhas=[
+    v.rodando?'🔍 Varrendo agora, em lotes...':
+      v.fim?'🔍 Última varredura: '+v.pedacos_varridos+
+        ' pedaço(s) e '+v.midias_varridas+' mídia(s)':
+        '🔍 Varredura ainda não rodou pelo botão.',
+    '🧩 Pedaços prontos: '+d.pedacos[0]+' de '+d.pedacos[1]+
+      ' (faltam '+((d.faltam||{}).pedacos??(d.pedacos[1]-d.pedacos[0]))+')',
+    '🖼️ Imagens descritas: '+d.imagens[0]+' de '+d.imagens[1]+
+      ' (faltam '+((d.faltam||{}).imagens??(d.imagens[1]-d.imagens[0]))+')',
+    '🎬 Vídeos descritos: '+d.videos[0]+' de '+d.videos[1]+
+      ' (faltam '+((d.faltam||{}).videos??(d.videos[1]-d.videos[0]))+')',
+    '',
+    '🔑 Cotas das Gemini (o que dá pra saber de verdade):'];
+  (d.cotas||[]).forEach((c,i)=>{
+    const estado=(d.gemini_estado||[])[i];
+    const diag=(d.gemini_diagnostico||[])[i]||{};
+    linhas.push((c.tem_chave?(estado==='ok'?'✅ ':'⚠️ '):'❌ ')+
+      (i===0?'Primeira':'Segunda')+' Gemini: '+
+      (c.tem_chave?(estado||'sem teste ainda')+
+        (diag.codigo?' ('+diag.codigo+')':''):'sem chave no Render'));
+    if(c.tem_chave){
+      linhas.push('   modelo: '+(c.ultimo_modelo||diag.modelo||'ainda não chamou hoje'));
+      linhas.push('   chamadas nossas hoje: '+c.chamadas_hoje+
+        ' · erros hoje: '+c.erros_hoje);
+      linhas.push('   último limite 429: '+
+        (c.ultimo_429?new Date(c.ultimo_429).toLocaleString('pt-BR'):'nenhum hoje'));
+    }
+  });
+  if(d.cota_google)linhas.push('ℹ️ '+d.cota_google);
+  if(v.parou_por)linhas.push('⏸️ '+v.parou_por);
+  if(v.erro||d.erro)linhas.push('⚠️ '+(v.erro||d.erro));
+  else if(!v.rodando)linhas.push('Ele continua sozinho, aos poucos.');
+  texto.textContent=linhas.join('\n');
+}
+async function chamarBiblioteca(caminho,metodo){
+  const chave=document.getElementById('chave').value||
+    localStorage.getItem('chave-casa-onix')||'';
+  const texto=document.getElementById('biblioteca-texto');
+  if(!chave){texto.textContent='Cola e salva a chave primeiro';return null;}
+  const r=await fetch(caminho,{method:metodo,headers:{'x-onix-key':chave}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.erro||'falhou');
+  mostrarBiblioteca(d);
+  return d;
+}
+async function organizarBiblioteca(){
+  const texto=document.getElementById('biblioteca-texto');
   texto.textContent='Vendo...';
+  try{await chamarBiblioteca('/biblioteca/organizar','POST');}
+  catch(erro){texto.textContent='Falha honesta: '+erro.message;}
+}
+async function varrerBiblioteca(){
+  const texto=document.getElementById('biblioteca-texto');
+  texto.textContent='🔍 Começando a varredura...';
   try{
-    const r=await fetch('/biblioteca/organizar',{method:'POST',headers:{'x-onix-key':chave}});
-    const d=await r.json();
-    if(!r.ok)throw new Error(d.erro||'falhou');
-    texto.textContent=['Chaves da Gemini no Render: '+d.chaves,
-      '🧩 Pedaços prontos: '+d.pedacos[0]+' de '+d.pedacos[1],
-      '🖼️ Imagens descritas: '+d.imagens[0]+' de '+d.imagens[1],
-      '🎬 Vídeos descritos: '+d.videos[0]+' de '+d.videos[1],
-      d.erro?'⚠️ '+d.erro:'Ele continua sozinho, aos poucos.'].join('\n');
+    let d=await chamarBiblioteca('/biblioteca/varrer','POST');
+    // Acompanha sozinho ate terminar (teto de ~3 min).
+    for(let i=0;d&&d.varredura&&d.varredura.rodando&&i<36;i++){
+      await new Promise(r=>setTimeout(r,5000));
+      d=await chamarBiblioteca('/biblioteca/status','GET');
+    }
+    if(d&&d.varredura&&d.varredura.rodando)
+      texto.textContent+='\n⏳ Ainda varrendo; toca em Organizar pra ver de novo.';
   }catch(erro){texto.textContent='Falha honesta: '+erro.message;}
 }
 async function limparHistorico(){

@@ -809,3 +809,24 @@ Armario.prototype.textoInteiro = async function (
   if (!pedacos.length) return null;
   return pedacos.map((p) => p.texto).join("");
 };
+
+// Pagina conferida (prova do pai, 2026-12-30): pediu
+// pagina 5 e veio imagem da pagina 1543 do Dom Quixote
+// com legenda inventada. Imagem de pagina pedida so
+// volta se o numero marcado for EXATAMENTE o pedido;
+// sem marca igual, nao entrega imagem nenhuma.
+const buscarImagemOriginal = Armario.prototype.buscarImagem;
+Armario.prototype.buscarImagem = async function (
+    pergunta, nivelQuemPergunta = "so_pai") {
+  const achou = limpoTexto(pergunta)
+    .match(/pagina\s*(?:numero\s*)?(\d{1,5})/);
+  const imagem = await buscarImagemOriginal.call(
+    this, pergunta, nivelQuemPergunta);
+  if (!achou || !imagem) return imagem;
+  return Number(imagem.pagina) === Number(achou[1])
+    ? imagem : null;
+};
+function limpoTexto(texto) {
+  return String(texto || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}

@@ -332,3 +332,234 @@ module.exports = {
   situacao, buscarPorSentido, responder, ehPedidoArquivo,
   entregarArquivo, textoInteiro,
 };
+
+// =================================================
+// Varredura + cotas honestas (ordem do pai, 2026-12-30:
+// "Bote uma varredura, um botao para as Gemini varrer e
+// mostre as cotas delas"). Botao varre em lotes com teto
+// (uma coisa pesada por vez, Render 512MB), sem duplicar
+// vetor/descricao ja feita. Cota: a API gratis do Google
+// NAO entrega cota restante; mostramos so o que da pra
+// saber de verdade: estado/codigo/modelo de cada chave,
+// chamadas que NOSSA casa fez hoje por chave (contador
+// nosso no Mongo, por dia) e ultimo 429 com hora.
+// =================================================
+let armarioAtual = null;
+function diaBahia(quando = new Date()) {
+  return new Intl.DateTimeFormat("en-CA",
+    { timeZone: "America/Bahia", year: "numeric",
+      month: "2-digit", day: "2-digit" }).format(quando);
+}
+function chavesInfo() {
+  const nomes = Object.keys(process.env)
+    .filter((n) => /^GEMINI.*KEY/i.test(n)).sort();
+  const vistos = new Set();
+  const infos = [];
+  for (const nome of nomes) {
+    const valor = String(process.env[nome] || "").trim()
+      .replace(/^["']|["']$/g, "").trim();
+    if (!valor || vistos.has(valor)) continue;
+    vistos.add(valor);
+    infos.push({ nome, valor });
+  }
+  return infos;
+}
+async function registrarUso(armario, indice, modelo, codigo) {
+  if (!armario || indice < 0) return;
+  const dia = diaBahia();
+  const id = dia + ":" + indice;
+  const agora = new Date().toISOString();
+  try {
+    if (armario.db) {
+      const inc = { chamadas: 1 };
+      if (codigo && codigo !== 200) inc.erros = 1;
+      const set = { dia, chave_indice: indice,
+        ultimo_codigo: codigo || null,
+        ultimo_modelo: modelo || null, atualizado: agora };
+      if (codigo === 429) set.ultimo_429 = agora;
+      await armario.col("gemini_uso").updateOne({ _id: id },
+        { $inc: inc, $set: set }, { upsert: true });
+    } else {
+      armario.gemini_uso = armario.gemini_uso || [];
+      let uso = armario.gemini_uso.find((u) => u._id === id);
+      if (!uso) {
+        uso = { _id: id, dia, chave_indice: indice,
+          chamadas: 0, erros: 0, ultimo_429: null };
+        armario.gemini_uso.push(uso);
+      }
+      uso.chamadas++;
+      if (codigo && codigo !== 200) uso.erros++;
+      uso.ultimo_codigo = codigo || null;
+      uso.ultimo_modelo = modelo || null;
+      uso.atualizado = agora;
+      if (codigo === 429) uso.ultimo_429 = agora;
+    }
+  } catch { /* contador nunca derruba a chamada */ }
+}
+async function usoDeHoje(armario) {
+  const dia = diaBahia();
+  let lista = [];
+  try {
+    lista = armario.db
+      ? await armario.col("gemini_uso").find({ dia }).toArray()
+      : (armario.gemini_uso || []).filter((u) => u.dia === dia);
+  } catch { lista = []; }
+  return lista;
+}
+// Redefinicao vence: mesma chamada de antes, agora
+// contando cada tentativa por chave e guardando o
+// codigo/modelo do ultimo resultado de cada uma.
+async function gemini(modelo, acao, corpo, tetoMs = 60000) {
+  let ultimo = new Error("sem chave GEMINI no Render");
+  const infos = chavesInfo();
+  for (let i = 0; i < infos.length; i++) {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), tetoMs);
+    try {
+      const r = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        modelo + ":" + acao,
+        { method: "POST", signal: controle.signal,
+          headers: { "content-type": "application/json",
+            "x-goog-api-key": infos[i].valor },
+          body: JSON.stringify(corpo) });
+      const dados = await r.json().catch(() => ({}));
+      await registrarUso(armarioAtual, i, modelo, r.status);
+      if (r.ok) return dados;
+      ultimo = new Error("Gemini respondeu " + r.status);
+      ultimo.status = r.status;
+      ultimo.chave_indice = i;
+    } catch (erro) {
+      await registrarUso(armarioAtual, i, modelo, null);
+      ultimo = new Error(erro.name === "AbortError"
+        ? "Gemini demorou demais" : "sem falar com a Gemini");
+      ultimo.chave_indice = i;
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
+  throw ultimo;
+}
+const estadoVarredura = { rodando: false, inicio: null,
+  fim: null, lotes: 0, pedacos_varridos: 0,
+  midias_varridas: 0, erro: null, parou_por: null };
+// Varredura do botao: lotes pequenos, um por vez, teto
+// por toque pra nao estourar cota/memoria. O que ja tem
+// vetor/descricao nao entra de novo (pendentes()).
+async function varrer(armario, opcoes = {}) {
+  armarioAtual = armario;
+  if (estadoVarredura.rodando || estado.rodando)
+    return { rodando: true, ja_estava: true,
+      varredura: { ...estadoVarredura } };
+  if (!ligado())
+    return { rodando: false, erro: "sem chave Gemini no Render" };
+  const maxLotes = Math.min(opcoes.maxLotes || 10, 25);
+  const maxMidias = Math.min(opcoes.maxMidias || 4, 10);
+  estadoVarredura.rodando = true;
+  estado.rodando = true;
+  estadoVarredura.inicio = new Date().toISOString();
+  estadoVarredura.fim = null;
+  estadoVarredura.lotes = 0;
+  estadoVarredura.pedacos_varridos = 0;
+  estadoVarredura.midias_varridas = 0;
+  estadoVarredura.erro = null;
+  estadoVarredura.parou_por = null;
+  try {
+    const uso = await armario.usoBanco();
+    if (uso.porcento >= 85) {
+      estadoVarredura.parou_por =
+        "Mongo em " + uso.porcento + "%: parei a varredura";
+      return { rodando: false, varredura: { ...estadoVarredura } };
+    }
+    for (let lote = 0; lote < maxLotes; lote++) {
+      const quantos = await organizarPedacos(armario);
+      if (!quantos) break;
+      estadoVarredura.lotes++;
+      estadoVarredura.pedacos_varridos += quantos;
+      if (quantos < LOTE) break;
+    }
+    for (let m = 0; m < maxMidias; m++) {
+      const antes = await situacaoBase(armario);
+      await organizarMidia(armario);
+      const depois = await situacaoBase(armario);
+      const feitas = (depois.imagens[0] - antes.imagens[0]) +
+        (depois.videos[0] - antes.videos[0]);
+      if (!feitas) break;
+      estadoVarredura.midias_varridas += feitas;
+    }
+    estado.ultimoErro = null;
+  } catch (erro) {
+    estadoVarredura.erro = erro.message;
+    estado.ultimoErro = erro.message;
+    if (erro.status === 429) {
+      estado.pausaAte = Date.now() + 5 * 60 * 1000;
+      estadoVarredura.parou_por =
+        "limite da Gemini (429): pausa de 5 minutos";
+    }
+  } finally {
+    estadoVarredura.rodando = false;
+    estado.rodando = false;
+    estadoVarredura.fim = new Date().toISOString();
+  }
+  return { rodando: false, varredura: { ...estadoVarredura } };
+}
+async function situacaoBase(armario) {
+  const contar = async (colecao, campo) => armario.db
+    ? [await armario.col(colecao).countDocuments({ [campo]: { $exists: true } }),
+      await armario.col(colecao).countDocuments()]
+    : [(armario[colecao] || []).filter((x) => x[campo] !== undefined).length,
+      (armario[colecao] || []).length];
+  return {
+    chaves: chaves().length,
+    pedacos: await contar("pedacos", "vetor"),
+    imagens: await contar("imagens", "descricao"),
+    videos: await contar("videos", "descricao"),
+    erro: estado.ultimoErro,
+  };
+}
+// Redefinicao vence: situacao ganha faltam, varredura e
+// cotas honestas (contador nosso; cota do Google nao e
+// exposta na API gratis, dito na tela sem inventar).
+async function situacao(armario) {
+  armarioAtual = armario;
+  const base = await situacaoBase(armario);
+  const usos = await usoDeHoje(armario);
+  const infos = chavesInfo();
+  const nomes = ["primeira", "segunda", "terceira"];
+  const cotas = [0, 1].map((i) => {
+    const uso = usos.find((u) => u.chave_indice === i) || {};
+    return {
+      qual: nomes[i],
+      variavel: infos[i] ? infos[i].nome : null,
+      tem_chave: Boolean(infos[i]),
+      chamadas_hoje: uso.chamadas || 0,
+      erros_hoje: uso.erros || 0,
+      ultimo_codigo: uso.ultimo_codigo ?? null,
+      ultimo_modelo: uso.ultimo_modelo || null,
+      ultimo_429: uso.ultimo_429 || null,
+    };
+  });
+  return {
+    ...base,
+    faltam: {
+      pedacos: base.pedacos[1] - base.pedacos[0],
+      imagens: base.imagens[1] - base.imagens[0],
+      videos: base.videos[1] - base.videos[0],
+    },
+    varredura: { ...estadoVarredura },
+    cotas,
+    cota_google: "A API gratis do Google nao mostra a cota " +
+      "restante; aqui vai so o que nossa casa contou hoje.",
+  };
+}
+module.exports = { ...module.exports, varrer, situacao,
+  registrarUso, diaBahia };
+
+// Organizacao de 30s tambem alimenta o contador de uso.
+const organizarOriginal = organizar;
+async function organizarComContador(armario) {
+  armarioAtual = armario;
+  return organizarOriginal(armario);
+}
+module.exports = { ...module.exports,
+  organizar: organizarComContador };
