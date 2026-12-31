@@ -1159,6 +1159,44 @@ Armario.prototype.regrasPara = async function (pergunta, nivel = "so_pai") {
       nivel: r.nivel, casa_origem: "onix", ordem: 0,
     }));
 };
+// Ensinamentos guardados (regras), do mais antigo pro
+// mais novo: o ultimo da lista e o ultimo ensinado.
+Armario.prototype.listarEnsinamentos = async function (
+    nivel = "so_pai", limite = 100) {
+  const teto = NIVEIS[nivel] ?? 0;
+  const regras = this.db
+    ? await this.col("regras").find(
+        { nivel: { $in: niveisAte(teto) } })
+      .sort({ _id: -1 }).limit(limite).toArray()
+    : this.regras.slice(-limite);
+  return (this.db ? regras.reverse() : regras)
+    .filter((r) => (NIVEIS[r.nivel] ?? 2) <= teto)
+    .map((r) => ({ id: r.id, errado: r.errado,
+      certo: r.certo, nivel: r.nivel, data: r.data }));
+};
+// Apaga um ensinamento de verdade e confere apagado
+// relendo: so devolve conferido se nao existe mais.
+Armario.prototype.apagarEnsinamento = async function (regra) {
+  if (!regra) return { apagado: false, conferido: false };
+  const filtro = regra.id ? { id: regra.id }
+    : { errado: regra.errado, certo: regra.certo,
+        nivel: regra.nivel };
+  if (this.db) {
+    const r = await this.col("regras").deleteOne(filtro);
+    const sobrou = await this.col("regras").findOne(filtro);
+    return { apagado: r.deletedCount > 0,
+      conferido: !sobrou, regra };
+  }
+  const i = this.regras.findIndex((r) => regra.id
+    ? r.id === regra.id
+    : r.errado === regra.errado && r.certo === regra.certo &&
+      r.nivel === regra.nivel);
+  if (i >= 0) this.regras.splice(i, 1);
+  const sobrou = regra.id
+    ? this.regras.some((r) => r.id === regra.id) : false;
+  return { apagado: i >= 0, conferido: i >= 0 && !sobrou,
+    regra };
+};
 const buscarInteiroSemRegras = Armario.prototype.buscarInteiro;
 Armario.prototype.buscarInteiro = async function (
     pergunta, nivel = "so_pai", limite = 6) {
