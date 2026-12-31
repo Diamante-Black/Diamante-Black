@@ -180,7 +180,7 @@ async function buscarInventarioCasaNivel(nivel) {
   const base = process.env.CASA_TURQUESA_URL;
   const chave = process.env.DIAMANTE_BLACK_KEY;
   if (!base || !chave) return null;
-  const espera = Number(process.env.CASA_DOC_TIMEOUT_MS) || 8000;
+  const espera = Number(process.env.CASA_DOC_TIMEOUT_MS) || 16000;
   const controle = new AbortController();
   const relogio = setTimeout(() => controle.abort(), espera);
   try {
