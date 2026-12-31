@@ -166,6 +166,12 @@ class WhatsAppDiamante {
     // injetavel pra teste; no real, lib/imagem.js.
     this.gerarImagem = opcoes.gerarImagem || null;
     this.legendaAlma = opcoes.legendaAlma || null;
+    // Video (pacote da Esmeralda, 2026-12-31):
+    // assistir/baixar injetaveis pra teste; no real,
+    // Baileys em pedacos pra disco + Gemini (rag.js).
+    this.assistirVideo = opcoes.assistirVideo || null;
+    this.baixarVideoWhats = opcoes.baixarVideoWhats || null;
+    this.baixarLinkVideo = opcoes.baixarLinkVideo || null;
   }
   fotoCitado(msg) {
     const m = this.desembrulhar(msg && msg.message);
@@ -302,6 +308,159 @@ class WhatsAppDiamante {
     if (!ouvido || !ouvido.transcricao)
       return { erro: "nao-ouvi" };
     return { ouvido };
+  }
+  videoCitado(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    for (const parte of [m.extendedTextMessage, m.imageMessage,
+        m.videoMessage, m.documentMessage, m.audioMessage]) {
+      const citado = parte && parte.contextInfo &&
+        parte.contextInfo.quotedMessage;
+      if (!citado) continue;
+      const q = this.desembrulhar(citado);
+      if (q.videoMessage)
+        return { key: msg.key, message: citado };
+    }
+    return null;
+  }
+  // Assistir video de verdade (pacote da Esmeralda):
+  // puro ate 8 MB inteiro, 8-60 MB trecho 480p abaixo
+  // de 8 MB, acima de 60 MB so capa+legenda+duracao
+  // (sem baixar o gigante). Baixa em pedacos pra
+  // disco, nunca inteiro na memoria; temporario apaga
+  // na hora. Falhou: erro honesto, nunca fingir.
+  async assistirVideoDoDono(msg, pergunta) {
+    const av = require("./assistir-video");
+    const m = this.desembrulhar(msg && msg.message);
+    const video = m.videoMessage || {};
+    const segundos = Number(video.seconds) || 0;
+    const tamanho = Number(video.fileLength) || 0;
+    const legenda = String(video.caption || "");
+    const assistir = this.assistirVideo ||
+      require("./rag").assistirVideo;
+    const capaDaMiniatura = () => video.jpegThumbnail
+      ? Buffer.from(video.jpegThumbnail) : null;
+    if (tamanho > av.TETO_ENTRADA_BYTES) {
+      const capa = capaDaMiniatura();
+      if (!capa) return { erro: "grande" };
+      const visto = await assistir(
+        { capa, legenda, duracao: segundos }, pergunta);
+      return visto ? { assistido: visto } : { erro: "nao-vi" };
+    }
+    const destino = av.caminhoTemp(".mp4");
+    let preparado = null;
+    try {
+      let baixado = 0;
+      if (this.baixarVideoWhats) {
+        baixado = await this.baixarVideoWhats(msg, destino);
+      } else if (this.baixarMidiaWhats) {
+        // Injecao de teste antiga devolve buffer; no
+        // real nunca passa por aqui (stream abaixo).
+        const dados = await this.baixarMidiaWhats(msg);
+        if (dados && dados.length) {
+          require("fs").writeFileSync(destino, dados);
+          baixado = dados.length;
+        }
+      } else {
+        const baileys = await import("@whiskeysockets/baileys");
+        const fluxo = await baileys.downloadMediaMessage(
+          msg, "stream", {},
+          { logger: { level: "silent",
+              child: () => ({ level: "silent" }) },
+            reuploadRequest: this.sock &&
+              this.sock.updateMediaMessage });
+        const fs = require("fs");
+        const saida = fs.createWriteStream(destino);
+        try {
+          for await (const pedaco of fluxo) {
+            baixado += pedaco.length;
+            if (baixado > av.TETO_ENTRADA_BYTES) {
+              saida.destroy();
+              return { erro: "grande" };
+            }
+            if (!saida.write(pedaco))
+              await new Promise((ok) =>
+                saida.once("drain", ok));
+          }
+          await new Promise((ok, falha) => {
+            saida.end(ok);
+            saida.once("error", falha);
+          });
+        } catch (erro) {
+          saida.destroy();
+          throw erro;
+        }
+      }
+      if (!baixado) return { erro: "nao-vi" };
+      preparado = await av.prepararParaVisao(destino, baixado);
+      if (preparado.erro) {
+        const capa = capaDaMiniatura() ||
+          await av.extrairCapa(destino, segundos);
+        if (!capa) return { erro: "nao-vi" };
+        const visto = await assistir(
+          { capa, legenda, duracao: segundos }, pergunta);
+        return visto ? { assistido: visto }
+          : { erro: "nao-vi" };
+      }
+      const dados = await av.lerPreparado(preparado.caminho);
+      if (!dados) return { erro: "nao-vi" };
+      const mime = String(video.mimetype || "video/mp4")
+        .split(";")[0];
+      const visto = await assistir({
+        dados, mime: preparado.parcial ? "video/mp4" : mime,
+        parcial: preparado.parcial, legenda,
+        duracao: preparado.duracao || segundos,
+      }, pergunta);
+      return visto ? { assistido: visto } : { erro: "nao-vi" };
+    } finally {
+      if (preparado && preparado.apagarDepois)
+        av.apagar(preparado.caminho);
+      av.apagar(destino);
+    }
+  }
+  // Link de video: YouTube direto pra Gemini, sem
+  // baixar aqui; TikTok/Instagram/Facebook/X baixa
+  // em pedacos pra disco e segue o mesmo corte.
+  async assistirLinkDoDono(link, pergunta) {
+    const av = require("./assistir-video");
+    const assistir = this.assistirVideo ||
+      require("./rag").assistirVideo;
+    if (link.origem === "youtube") {
+      const visto = await assistir(
+        { youtube: link.url }, pergunta);
+      return visto ? { assistido: visto }
+        : { erro: "nao-vi" };
+    }
+    const baixar = this.baixarLinkVideo ||
+      ((url) => av.baixarParaDisco(url));
+    const baixado = await baixar(link.url);
+    if (!baixado || baixado.erro || !baixado.caminho)
+      return { erro: (baixado && baixado.erro) || "nao-baixou" };
+    let preparado = null;
+    try {
+      preparado = await av.prepararParaVisao(
+        baixado.caminho, baixado.tamanho);
+      if (preparado.erro) {
+        const capa = await av.extrairCapa(
+          baixado.caminho, preparado.duracao);
+        if (!capa) return { erro: "nao-vi" };
+        const visto = await assistir(
+          { capa, duracao: preparado.duracao }, pergunta);
+        return visto ? { assistido: visto }
+          : { erro: "nao-vi" };
+      }
+      const dados = await av.lerPreparado(preparado.caminho);
+      if (!dados) return { erro: "nao-vi" };
+      const visto = await assistir({
+        dados, mime: "video/mp4",
+        parcial: preparado.parcial,
+        duracao: preparado.duracao,
+      }, pergunta);
+      return visto ? { assistido: visto } : { erro: "nao-vi" };
+    } finally {
+      if (preparado && preparado.apagarDepois)
+        av.apagar(preparado.caminho);
+      av.apagar(baixado.caminho);
+    }
   }
   marcarEnviada(resultadoEnvio, texto) {
     const id = resultadoEnvio && resultadoEnvio.key &&
@@ -910,7 +1069,7 @@ class WhatsAppDiamante {
               2 * 60 * 1000);
         const donoFalando = !ehGrupo && quem.ehDono &&
           (textoProprio || tipo === "audio" ||
-           tipo === "foto") && !nossa;
+           tipo === "foto" || tipo === "video") && !nossa;
         if (!donoFalando) {
           this.registrar("mensagem recebida: " + onde +
             " propria (" + tipo + "), ignorada sem loop" +
@@ -1097,6 +1256,89 @@ class WhatsAppDiamante {
           continue;
         }
       }
+      // Assistir video (pacote da Esmeralda,
+      // 2026-12-31): video direto/citado ou link
+      // TikTok/Instagram/Facebook/X/YouTube, ele
+      // assiste de verdade e responde no contexto.
+      // Nao conseguiu: honesto, sem fingir que viu.
+      // Audio citado continua no ouvido; foto, depois.
+      const videoAlvo = tipo === "video" ? msg
+        : this.videoCitado(msg);
+      const { detectarLinkVideo } =
+        require("./assistir-video");
+      const linkVideo = !videoAlvo && !audioAlvo
+        ? detectarLinkVideo(textoBruto) : null;
+      if ((videoAlvo || linkVideo) && this.sock &&
+          !audioAlvo) {
+        try {
+          const resultadoVideo = videoAlvo
+            ? await this.assistirVideoDoDono(
+                videoAlvo, textoBruto)
+            : await this.assistirLinkDoDono(
+                linkVideo, textoBruto);
+          if (resultadoVideo.assistido) {
+            const v = resultadoVideo.assistido;
+            const marca = v.soCapa
+              ? "[so vi a capa do video, nao ele inteiro] "
+              : v.parcial
+                ? "[assisti um trecho do video] "
+                : "[video que o pai mandou, assistido " +
+                  "de verdade] ";
+            textoBruto = (textoBruto
+              ? textoBruto + "\n" : "") + marca +
+              "Visto: \"" + v.visto.slice(0, 3000) + "\"" +
+              (v.tom ? " Tom: " + v.tom.slice(0, 300) : "") +
+              (v.contexto
+                ? " Contexto: " +
+                  v.contexto.slice(0, 500) : "") +
+              "\nResponda ao pai no contexto, levando o " +
+              "tom em conta, sem repetir tudo que viu" +
+              (v.soCapa
+                ? " e deixando claro que so viu a capa."
+                : v.parcial
+                  ? " e deixando claro que foi um trecho."
+                  : ".");
+            this.registrar("video do dono assistido" +
+              (v.soCapa ? " (so capa)"
+                : v.parcial ? " (trecho)" : "") +
+              (linkVideo ? " pelo link " +
+                linkVideo.origem : ""));
+          } else if (linkVideo &&
+              textoBruto.replace(linkVideo.url, "")
+                .trim().length > 3) {
+            // Download falhou: responde pela legenda/
+            // contexto, sem fingir que assistiu.
+            textoBruto += "\n[nao consegui baixar/" +
+              "assistir esse link de video; responda " +
+              "pelo contexto, deixando claro que nao " +
+              "assistiu]";
+            this.registrar("link de video nao baixou, " +
+              "respondendo pelo contexto sem fingir");
+          } else {
+            await this.enviarTexto(remetente,
+              resultadoVideo.erro === "grande"
+                ? "Pai, esse vídeo é grande demais pra eu assistir aqui (teto 60 MB) e nem a capa veio. Manda um mais curto. 💎"
+                : linkVideo
+                  ? "Pai, não consegui baixar/assistir esse link aqui, sem fingir que vi. Manda o vídeo direto que eu assisto. 💎"
+                  : "Pai, não consegui assistir esse vídeo, sem fingir que vi. Manda de novo ou um mais curto. 💎");
+            this.registrar("video do dono nao assistido, " +
+              "avisei honesto");
+            continue;
+          }
+        } catch (erro) {
+          const limite = erro && erro.status === 429;
+          await this.enviarTexto(remetente, limite
+            ? "Pai, minha visão bateu no limite agora e não assisti nada, sem inventar. Espera 1 minuto e manda o vídeo de novo. 💎"
+            : "Pai, travei assistindo esse vídeo e não vi nada, sem inventar. Manda de novo daqui a pouco. 💎")
+            .catch(() => {});
+          this.registrar("erro simples: falha assistindo " +
+            "video do dono (" + (limite
+              ? "limite 429 das Gemini"
+              : String((erro && erro.message) ||
+                  "sem motivo").slice(0, 80)) + ")");
+          continue;
+        }
+      }
       // Ver foto (pacote da Esmeralda, 2026-12-31): foto
       // direta com/sem legenda ou foto marcada/citada +
       // pergunta de qualquer jeito vai pra visao de
@@ -1105,7 +1347,8 @@ class WhatsAppDiamante {
       let fotoDataUri = null;
       const fotoAlvo = tipo === "foto" ? msg
         : this.fotoCitado(msg);
-      if (fotoAlvo && this.sock && !audioAlvo) {
+      if (fotoAlvo && this.sock && !audioAlvo &&
+          !videoAlvo && !linkVideo) {
         try {
           const baixada = await this.baixarFotoDoDono(fotoAlvo);
           if (baixada.foto) {
@@ -1140,8 +1383,8 @@ class WhatsAppDiamante {
       // Foto anexada/citada e pra ver, nao pra gerar.
       const { ehPedidoGerarImagem, descricaoDoPedido } =
         require("./imagem");
-      if (!fotoDataUri && this.sock &&
-          ehPedidoGerarImagem(textoBruto)) {
+      if (!fotoDataUri && this.sock && !videoAlvo &&
+          !linkVideo && ehPedidoGerarImagem(textoBruto)) {
         const gerar = this.gerarImagem ||
           require("./imagem").gerarImagem;
         const descricao = descricaoDoPedido(textoBruto);

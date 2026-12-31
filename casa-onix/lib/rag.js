@@ -1131,3 +1131,70 @@ async function ouvirAudio(dados, mime, pergunta) {
 }
 module.exports = { ...module.exports,
   transcreverAudio, ouvirAudio, geminiOuvindo };
+
+// Assistir video de verdade (pacote da Esmeralda,
+// 2026-12-31): a Gemini bibliotecaria assiste (imagem
+// e som) junto da pergunta; o cerebro responde com
+// isso na mesa, igual o ouvido. Uma tentativa com
+// video mirando ~70s no total (35s por chave, as
+// duas do Render em sequencia); falhou, quem chamou
+// avisa honesto, sem inventar que assistiu.
+// YouTube vai direto pra Gemini pelo endereco, sem
+// baixar aqui (dois downloads brigando pelo mesmo
+// cookie foi o defeito achado no Diamante Bot).
+// Capa sozinha: parcial, ela sabe que so viu a capa.
+async function assistirVideo(midia, pergunta) {
+  const m = midia || {};
+  const partes = [];
+  if (m.youtube) {
+    partes.push({ file_data: { file_uri: m.youtube,
+      mime_type: "video/mp4" } });
+  } else if (m.capa) {
+    partes.push({ inline_data: { mime_type: "image/jpeg",
+      data: Buffer.from(m.capa).toString("base64") } });
+  } else if (m.dados) {
+    partes.push({ inline_data: {
+      mime_type: m.mime || "video/mp4",
+      data: Buffer.from(m.dados).toString("base64") } });
+  } else return null;
+  const aviso = m.capa
+    ? "Isto e SO A CAPA (um quadro) do video, nao o " +
+      "video inteiro. Diga so o que a capa mostra. "
+    : m.parcial
+      ? "Isto e um TRECHO cortado do video, nao ele " +
+        "inteiro. Diga so o que o trecho mostra. "
+      : "";
+  partes.push({ text: aviso +
+    "Assista com atencao (imagem e som). Responda em " +
+    "portugues neste formato exato:\n" +
+    "VISTO: <o que acontece, quem aparece sem " +
+    "adivinhar nome, o que se ouve/fala, fiel>\n" +
+    "TOM: <tom, emocao, zoacao ou seriedade, curto>\n" +
+    (m.legenda ? "Legenda do video: \"" +
+      String(m.legenda).slice(0, 500) + "\".\n" : "") +
+    (m.duracao ? "Duracao total: " +
+      Math.round(m.duracao) + " segundos.\n" : "") +
+    (pergunta ? "Sobre a pergunta \"" +
+      String(pergunta).slice(0, 500) +
+      "\", acrescente:\nCONTEXTO: <o que o video " +
+      "mostra pra responder, curto>\n" : "") +
+    "Sem inventar. Se nao der pra assistir, responda " +
+    "so: nao consegui assistir" });
+  const teto = Number(process.env.GEMINI_VIDEO_TETO_MS) ||
+    35000;
+  const texto = await gerar(partes, teto);
+  const bruto = String(texto || "").trim();
+  if (!bruto || /^n[aã]o consegui assistir/i.test(bruto))
+    return null;
+  const pega = (rotulo) => {
+    const achou = bruto.match(new RegExp(
+      rotulo + ":\\s*([\\s\\S]*?)" +
+      "(?=\\n(?:VISTO|TOM|CONTEXTO):|$)", "i"));
+    return achou ? achou[1].trim() : "";
+  };
+  return { visto: pega("VISTO") || bruto,
+    tom: pega("TOM"), contexto: pega("CONTEXTO"),
+    parcial: Boolean(m.parcial || m.capa),
+    soCapa: Boolean(m.capa) };
+}
+module.exports = { ...module.exports, assistirVideo };

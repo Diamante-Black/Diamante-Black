@@ -125,4 +125,6 @@ async function comprimirVideo(caminho, tamanhoAntes) {
 module.exports = {
   VIDEO_EXT, TETO_ENTRADA_BYTES, TETO_SAIDA_BYTES,
   TETO_DURACAO_SEGUNDOS, comprimirVideo, duracaoSegundos,
+  // Assistir video (2026-12-31) reusa o mesmo ffmpeg.
+  rodarFfmpeg, caminhoFfmpeg,
 };
