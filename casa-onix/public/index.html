@@ -562,6 +562,65 @@ function mostrarBiblioteca(d){
       new Date().toLocaleTimeString('pt-BR')+
       '</b></span></div>';
 }
+// Painel do Claude (pedido do pai): barra, quantidade, falta, erros e cotas visiveis.
+function mostrarBiblioteca(d){
+  const texto=document.getElementById('biblioteca-texto');
+  const v=d.varredura||{}, fundo=d.fundo||{};
+  const estado=v.estado_texto||fundo.estado_texto;
+  const limpo=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const hora=t=>new Date(t).toLocaleTimeString('pt-BR');
+  const tipos=[['🧩 Pedaços',d.pedacos],['🖼️ Imagens',d.imagens],['🎬 Vídeos',d.videos]]
+    .map(([nome,par])=>({nome,feito:(par&&par[0])||0,total:(par&&par[1])||0}));
+  const feito=tipos.reduce((s,t)=>s+t.feito,0);
+  const total=tipos.reduce((s,t)=>s+t.total,0);
+  const pct=total?Math.floor(feito/total*100):0;
+  const titulo=
+    estado==='pausado_limite'?['⏸️ Pausado no limite da Gemini','pausa']:
+    estado==='pausado_erro'?['⏸️ Pausado por erro','pausa']:
+    total&&feito>=total?['✅ Finalizado','fim']:
+    v.rodando||fundo.rodando||estado==='varrendo'?['⏳ Trabalhando...','']:
+    ['💎 Parado','fim'];
+  const bloco=conteudo=>'<div style="border:1px solid rgba(0,207,255,.5);'+
+    'border-radius:12px;padding:8px 10px;margin-top:8px;font-size:14px;'+
+    'color:#dbeafe;line-height:1.6">'+conteudo+'</div>';
+
+  const linhas=tipos.map(t=>'<div class="painel-linha"><span>'+t.nome+
+    '</span><span><b>'+t.feito+'</b> de '+t.total+' · faltam <b>'+
+    Math.max(0,t.total-t.feito)+'</b></span></div>').join('');
+
+  const gemini=[0,1].map(i=>{
+    const c=(d.cotas||[])[i]||{};
+    const situacao=(d.gemini_estado||[])[i];
+    const diag=(d.gemini_diagnostico||[])[i]||{};
+    const nome=(i?'Segunda':'Primeira')+' Gemini';
+    if(!c.tem_chave)return bloco('❌ <b>'+nome+'</b><br>Sem chave no Render');
+    return bloco((situacao==='ok'?'✅':'⚠️')+' <b>'+nome+'</b>: '+
+      limpo(situacao||'sem teste ainda')+
+      (diag.codigo?' ('+limpo(diag.codigo)+')':'')+
+      '<br>Chamadas hoje: <b>'+(c.chamadas_hoje||0)+'</b>'+
+      '<br>Erros hoje: <b>'+(c.erros_hoje||0)+'</b>'+
+      '<br>Último limite (429): '+
+      (c.ultimo_429?new Date(c.ultimo_429).toLocaleString('pt-BR'):'nenhum hoje')+
+      '<br>Modelo: '+limpo(c.ultimo_modelo||diag.modelo||'ainda não chamou'));
+  }).join('');
+
+  const erros=[...new Set([v.erro,d.erro,v.parou_por].filter(Boolean))];
+
+  texto.innerHTML=
+    '<div class="painel-estado '+titulo[1]+'">'+titulo[0]+'</div>'+
+    '<div class="painel-linha"><span>'+feito+' de '+total+
+      ' etapas</span><b>'+pct+'%</b></div>'+
+    '<div class="barra-neon"><i style="width:'+Math.min(100,pct)+'%"></i></div>'+
+    bloco(linhas+'<div>Faltam no total: <b>'+Math.max(0,total-feito)+'</b></div>')+
+    bloco('<b>Erros e avisos</b><br>'+
+      (erros.length?erros.map(limpo).join('<br>'):'Nenhum agora'))+
+    gemini+
+    (d.cota_google?bloco('ℹ️ '+limpo(d.cota_google)):'')+
+    '<div class="painel-rodape"><span>Retomada automática<br><b>'+
+      (v.pausa_ate?hora(v.pausa_ate):'—')+
+    '</b></span><span>Última atualização<br><b>'+hora(Date.now())+
+    '</b></span></div>';
+}
 async function chamarBiblioteca(caminho,metodo){
   const chave=document.getElementById('chave').value||
     localStorage.getItem('chave-casa-onix')||'';
