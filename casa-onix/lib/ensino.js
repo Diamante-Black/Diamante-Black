@@ -142,6 +142,9 @@ function detectarNatural(texto, historico) {
   for (let i = trocas.length - 1; i >= 0 && i >= trocas.length - 3; i--) {
     const anterior = fraseEnsinada(trocas[i].pergunta);
     if (!anterior || anterior.includes("?")) continue;
+    // Pedido ("manda a tabela") nao e frase ensinada:
+    // nao serve de base pra correcao.
+    if (PEDIDO.test(limpo(anterior))) continue;
     if (limpo(anterior) === limpo(fala)) continue;
     const sigAtual = significativas(fala);
     const sigAnterior = new Set(significativas(anterior));

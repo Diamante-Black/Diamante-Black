@@ -3513,3 +3513,31 @@ module.exports = { ...module.exports,
     return whatsAntesEnsino(armario, pergunta, nivel, canal);
   },
 };
+
+// =================================================
+// Caderno de duvidas (chat da casa e WhatsApp).
+// So acrescentando: envolve os de cima.
+// =================================================
+const caderno = require("./duvidas");
+async function comCaderno(armario, pergunta, nivel, responder) {
+  if ((nivel || "so_pai") !== "so_pai") return responder(pergunta);
+  const texto = await caderno.comando(armario, pergunta, responder);
+  if (texto) return { resposta: texto, cerebro_ligado: false,
+    origem_resposta: "caderno_duvidas" };
+  const r = await responder(pergunta);
+  if (caderno.naoSoube(r))
+    await caderno.anotar(armario, pergunta).catch(() => {});
+  return r;
+}
+const chatAntesCaderno = module.exports.responderChat;
+const whatsAntesCaderno = module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: (armario, pergunta, nivel, historico, foto, anexo) =>
+    foto || anexo
+      ? chatAntesCaderno(armario, pergunta, nivel, historico, foto, anexo)
+      : comCaderno(armario, pergunta, nivel, (q) =>
+          chatAntesCaderno(armario, q, nivel, historico)),
+  responderWhatsAppRapido: (armario, pergunta, nivel, canal) =>
+    comCaderno(armario, pergunta, nivel, (q) =>
+      whatsAntesCaderno(armario, q, nivel, canal)),
+};

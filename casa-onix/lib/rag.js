@@ -1840,7 +1840,10 @@ function limparEscolhasPendentes() {
 }
 function numeroEscolha(pergunta) {
   const p = limpo(pergunta)
-    .replace(/^\[citando: "[^"]*"\]\s*/, "").trim();
+    .replace(/^\[citando: "[^"]*"\]\s*/, "")
+    // "3 filho", "ai filho tabela 3": chamado nao conta.
+    .replace(/\b(ai|filho|filha|tabela|arquivo|lista|por favor)\b/g, " ")
+    .replace(/[,]/g, " ").replace(/\s+/g, " ").trim();
   const achou = p.match(
     /^(?:quero|manda|mostra|traz|pega|abre)?\s*(?:o|a|numero|opcao|n)?\s*(\d{1,2})\s*[.!)]?$/);
   if (achou) return Number(achou[1]);
@@ -2007,8 +2010,12 @@ async function entregarTabelaLista(armario, pergunta, nivel) {
       ...(d.etiquetas || [])].join(" "))
       .split(/[^a-z0-9]+/);
     const batidos = termos
-      .filter((t) => corpo.includes(t)).length;
+      .filter((t) => corpo.some((c) =>
+        c.replace(/s$/, "") === t.replace(/s$/, ""))).length;
     let nota = batidos * 10;
+    // Nome do arquivo dito inteiro: e esse, sem perguntar.
+    const semExt = nome.replace(/\.[a-z0-9]+$/, "");
+    if (semExt && p.includes(semExt)) nota += 100;
     // Tabela/lista/guia no nome vale: e o que ele
     // pediu, nao um trecho qualquer do assunto.
     // Bonus so com assunto batendo: tabela de
