@@ -32,6 +32,11 @@ const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
 // Onix le o /health e reporta sem o pai tocar em nada.
 // Botao na aba Chave continua pra retestar quando quiser.
 let estadoGemini = ["testando", "testando"];
+// Diagnostico 2026-12-30: pai trocou as chaves e deu erro
+// nas duas; /health mostra tambem o codigo HTTP e motivo
+// curto de cada uma (nunca valor de chave), pro Onix
+// saber o motivo sem o pai tocar em nada.
+let diagnosticoGemini = [null, null];
 async function testarGeminiAoSubir() {
   try {
     const bibliotecario = require("./lib/bibliotecario");
@@ -40,6 +45,12 @@ async function testarGeminiAoSubir() {
       : resultado.ok ? "ok"
       : resultado.sem_chave ? "sem_chave" : "erro";
     estadoGemini = [estado(r.primeira), estado(r.segunda)];
+    const diag = (resultado) => !resultado ? null
+      : { codigo: resultado.codigo || null,
+          motivo: resultado.ok ? "ok"
+            : String(resultado.motivo || resultado.recado || "")
+                .slice(0, 180) };
+    diagnosticoGemini = [diag(r.primeira), diag(r.segunda)];
   } catch { estadoGemini = ["erro", "erro"]; }
   return estadoGemini;
 }
@@ -129,6 +140,7 @@ const servidor = http.createServer(async (req, res) => {
       const saude = {
         ok: true, casa: "onix", ligado: LIGADO(), banco: estado.modo,
         gemini: estadoGemini,
+        gemini_diagnostico: diagnosticoGemini,
       };
       if (req.method === "HEAD") {
         res.writeHead(200, {

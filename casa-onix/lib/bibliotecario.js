@@ -1079,3 +1079,138 @@ async function testarBibliotecarioGemini() {
 module.exports = { ...module.exports,
   chavesGemini, chamarGeminiComChave,
   chamarGemini, testarBibliotecarioGemini };
+
+// =================================================
+// Diagnostico Gemini (pai trocou as chaves, teste deu
+// erro nas duas, 2026-12-30): mostrar codigo HTTP e
+// motivo curto em portugues simples, nunca valor.
+// Tambem limpa espaco/aspas colados junto da chave no
+// Render e, se o modelo der 404, tenta modelo flash
+// conhecido antes de desistir. So acrescentando:
+// redefinicoes abaixo vencem as de cima.
+// =================================================
+function motivoGemini(status, dados) {
+  const bruto = String(((dados || {}).error || {}).message || "");
+  const limpo = bruto
+    .replace(/AIza[0-9A-Za-z_-]+/g, "[chave]")
+    .replace(/AQ\.[A-Za-z0-9_-]+/g, "[chave]")
+    .slice(0, 140);
+  if (status === 400) return "pedido recusado (400)" +
+    (limpo ? ": " + limpo : "");
+  if (status === 401 || status === 403)
+    return "chave recusada pela Google (" + status + ")" +
+      (limpo ? ": " + limpo : "");
+  if (status === 404) return "modelo nao achado (404)" +
+    (limpo ? ": " + limpo : "");
+  if (status === 429) return "limite/cota estourado (429)" +
+    (limpo ? ": " + limpo : "");
+  if (status >= 500) return "Google falhou do lado dela (" +
+    status + ")";
+  return "erro " + status + (limpo ? ": " + limpo : "");
+}
+const MODELOS_RESERVA = ["gemini-2.5-flash",
+  "gemini-2.5-flash-lite"];
+async function chamarGeminiComChave(texto, tetoMs, info) {
+  const chave = String(info.chave || "").trim()
+    .replace(/^["']|["']$/g, "").trim();
+  if (!chave)
+    return { ok: false, sem_chave: true, qual: info.qual,
+      variavel: info.variavel, codigo: null,
+      recado: "sem chave: variavel " + info.variavel +
+        " ainda nao esta no Render" };
+  const modelos = [MODELO_GEMINI,
+    ...MODELOS_RESERVA.filter((m) => m !== MODELO_GEMINI)];
+  let ultima = null;
+  for (const modelo of modelos) {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), tetoMs);
+    try {
+      const r = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/" +
+        "models/" + modelo + ":generateContent",
+        { method: "POST", signal: controle.signal,
+          headers: { "content-type": "application/json",
+            "x-goog-api-key": chave },
+          body: JSON.stringify({ contents: [{ parts: [
+            { text: String(texto || "").slice(0, 8000) }] }] }) });
+      const dados = await r.json().catch(() => ({}));
+      if (r.ok) {
+        const resposta = (((dados.candidates || [])[0] || {})
+          .content || {}).parts || [];
+        return { ok: true, modelo, qual: info.qual,
+          variavel: info.variavel, codigo: 200,
+          texto: resposta.map((p) => p.text || "").join("")
+            .trim() };
+      }
+      ultima = { ok: false, status: r.status,
+        codigo: r.status, qual: info.qual,
+        variavel: info.variavel, modelo,
+        motivo: motivoGemini(r.status, dados),
+        recado: info.qual + " chave (" + info.variavel +
+          "): " + motivoGemini(r.status, dados) };
+      if (r.status !== 404) return ultima;
+    } catch (erro) {
+      return { ok: false, qual: info.qual,
+        variavel: info.variavel, codigo: null,
+        motivo: erro.name === "AbortError"
+          ? "demorou demais" : "sem falar com a Google",
+        recado: info.qual + " chave (" + info.variavel +
+          "): " + (erro.name === "AbortError"
+            ? "demorou demais" : "sem falar com a Google") };
+    } finally { clearTimeout(relogio); }
+  }
+  return ultima;
+}
+async function chamarGemini(texto, tetoMs = 30000) {
+  const [primeira, segunda] = chavesGemini();
+  if (!String(primeira.chave).trim() &&
+      !String(segunda.chave).trim())
+    return { ok: false, sem_chave: true,
+      recado: "sem chave: variaveis GEMINI_API_KEY_1 e " +
+        "GEMINI_API_KEY_2 ainda nao estao no Render" };
+  let ultimaFalha = null;
+  for (const info of [primeira, segunda]) {
+    if (!String(info.chave).trim()) continue;
+    const r = await chamarGeminiComChave(texto, tetoMs, info);
+    if (r.ok)
+      return { ...r, reserva_usada: info.qual === "segunda" &&
+        Boolean(String(primeira.chave).trim()) };
+    ultimaFalha = r;
+  }
+  return ultimaFalha;
+}
+async function testarBibliotecarioGemini() {
+  const [primeira, segunda] = chavesGemini();
+  const testarUma = async (info) => {
+    const r = await chamarGeminiComChave(
+      "Responda apenas: ok", 30000, info);
+    return r.ok
+      ? { ok: true, qual: info.qual, variavel: info.variavel,
+          modelo: r.modelo, codigo: 200,
+          recado: info.qual + " chave (" + info.variavel +
+            ") respondeu de verdade, modelo " + r.modelo }
+      : { ok: false, qual: info.qual, variavel: info.variavel,
+          sem_chave: Boolean(r.sem_chave),
+          status: r.status || null, codigo: r.codigo || null,
+          motivo: r.motivo || r.recado, recado: r.recado };
+  };
+  const resultadoPrimeira = await testarUma(primeira);
+  const resultadoSegunda = await testarUma(segunda);
+  const algumaOk = resultadoPrimeira.ok || resultadoSegunda.ok;
+  return { ok: algumaOk,
+    sem_chave: resultadoPrimeira.sem_chave &&
+      resultadoSegunda.sem_chave,
+    modelo: algumaOk
+      ? (resultadoPrimeira.modelo || resultadoSegunda.modelo)
+      : null,
+    primeira: resultadoPrimeira, segunda: resultadoSegunda,
+    recado: "primeira chave: " +
+      (resultadoPrimeira.ok ? "ok"
+        : "erro " + (resultadoPrimeira.codigo || "")) +
+      "; segunda chave: " +
+      (resultadoSegunda.ok ? "ok"
+        : "erro " + (resultadoSegunda.codigo || "")) };
+}
+module.exports = { ...module.exports, motivoGemini,
+  chamarGeminiComChave, chamarGemini,
+  testarBibliotecarioGemini };

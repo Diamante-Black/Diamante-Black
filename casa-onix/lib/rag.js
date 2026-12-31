@@ -44,7 +44,8 @@ function limpo(t) {
 function chaves() {
   return [...new Set(Object.keys(process.env)
     .filter((n) => /^GEMINI.*KEY/i.test(n)).sort()
-    .map((n) => String(process.env[n] || "").trim()).filter(Boolean))];
+    .map((n) => String(process.env[n] || "").trim()
+      .replace(/^["']|["']$/g, "").trim()).filter(Boolean))];
 }
 const ligado = () => chaves().length > 0;
 

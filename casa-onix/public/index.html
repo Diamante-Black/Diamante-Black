@@ -967,8 +967,10 @@ async function testarDuasGemini(){
     const linha=(nome,resultado)=>{
       if(!resultado)return '❌ '+nome+': sem resposta';
       return (resultado.ok?'✅ ':'❌ ')+nome+': '+
-        (resultado.ok?'ok':'erro')+
-        (resultado.recado?' — '+resultado.recado:'');
+        (resultado.ok?'ok':'erro'+
+          (resultado.codigo?' '+resultado.codigo:''))+
+        (resultado.motivo&&!resultado.ok?' — '+resultado.motivo:
+          resultado.recado?' — '+resultado.recado:'');
     };
     recado.style.color=d.ok?'#9fe8b1':'#ffb3b3';
     recado.textContent=

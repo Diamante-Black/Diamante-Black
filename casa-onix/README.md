@@ -979,3 +979,10 @@ verdes. Grupo continua desligado.
   (Gemini falsa); 43 suites verdes no total.
 - NAO publicado: pai pediu comparacao primeiro e nao
   aceitou cartao nesta etapa. Aguardando o "pode".
+
+## Diagnostico das duas Gemini (2026-12-30)
+Pai trocou as chaves e o teste deu erro nas duas sem dizer o motivo.
+Agora /health mostra gemini_diagnostico com codigo HTTP e motivo curto
+de cada chave, e o botao mostra o mesmo (nunca valor de chave). Chave
+colada com espaco/aspas no Render e limpa antes de usar; se o modelo
+der 404, tenta gemini-2.5-flash e gemini-2.5-flash-lite de reserva.
