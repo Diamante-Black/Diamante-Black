@@ -892,3 +892,226 @@ async function ouvirAudio(dados, mime, pergunta) {
     tom: pega("TOM"), contexto: pega("CONTEXTO") };
 }
 module.exports = { ...module.exports, ouvirAudio };
+
+// =================================================
+// Ouvido sem travar no relogio (print do pai,
+// 2026-12-31 09:09: log "ouvindo audio do dono
+// (gemini demorou demais)"). Causa: uma chave por vez,
+// cada uma esperando estourar o teto inteiro antes da
+// segunda entrar; audio curto nao pode travar assim.
+// Estrategia do pai (2026-12-31): os 3 juntos ouvindo
+// -- nossas duas Gemini + rodizio da Casa da Turquesa --
+// quem responder primeiro ganha, 15 a 20s pra cada um.
+// - as duas Gemini largam juntas, teto de 20s cada;
+// - a Casa entra na mesma largada pela porta conversar
+//   que ja existe, campo audio; so vale se ela confirmar
+//   audio_recebido (porta conhecida so confirma foto:
+//   sem confirmacao, resposta dela NAO conta como ouvido,
+//   nada de inventar porta nem fingir que ouviu);
+// - quem responder primeiro ganha, os outros cancelam;
+// - falha rapida (429/5xx/rede) de todos: UMA segunda
+//   rodada depois de espera curta (como ja era);
+// - teto total de 45s: a fila nao fica presa.
+// Valores ajustaveis por variavel (teste usa curto):
+// GEMINI_OUVIDO_TETO_MS, GEMINI_OUVIDO_SEGUNDA_MS,
+// GEMINI_OUVIDO_TOTAL_MS. Valor de chave nunca em erro.
+const ouvidoNumero = (nome, padrao) => {
+  const n = Number(process.env[nome]);
+  return Number.isFinite(n) && n > 0 ? n : padrao;
+};
+async function geminiOuvindo(partes) {
+  const infos = chavesInfo();
+  const casaBase = process.env.CASA_TURQUESA_URL;
+  const casaChave = process.env.DIAMANTE_BLACK_KEY;
+  const temCasa = Boolean(casaBase && casaChave);
+  if (!infos.length && !temCasa)
+    throw new Error("sem chave GEMINI no Render");
+  const participantes = infos.length + (temCasa ? 1 : 0);
+  const tetoTentativa =
+    ouvidoNumero("GEMINI_OUVIDO_TETO_MS", 20000);
+  const esperaSegunda =
+    ouvidoNumero("GEMINI_OUVIDO_SEGUNDA_MS", 1);
+  const tetoTotal =
+    ouvidoNumero("GEMINI_OUVIDO_TOTAL_MS", 45000);
+  const modelo = modeloTexto();
+  const inicio = Date.now();
+  const restante = () => tetoTotal - (Date.now() - inicio);
+  let ultimo = new Error("sem falar com a Gemini");
+
+  // Uma rodada: chaves em escada. A proxima entra se a
+  // anterior falhar OU demorar alem da espera; a
+  // primeira resposta boa vence e cancela as outras.
+  const rodada = () => new Promise((resolve, reject) => {
+    let lancadas = 0, encerradas = 0, vencida = false;
+    const controles = [];
+    const relogios = [];
+    const limpar = () => relogios.forEach(clearTimeout);
+    const talvezProxima = () => {
+      if (!vencida && lancadas < participantes &&
+          restante() > 0) lancar();
+    };
+    const falhou = (erro) => {
+      encerradas++;
+      // 429 manda no recado final (espera 1 minuto),
+      // mesmo se a Casa falhar depois sem confirmar.
+      if (erro.status === 429 || ultimo.status !== 429)
+        ultimo = erro;
+      if (vencida) return;
+      if (lancadas < participantes && restante() > 0) {
+        lancar(); // falha rapida: proxima entra na hora
+      } else if (encerradas >= lancadas) {
+        limpar();
+        reject(ultimo);
+      }
+    };
+    const lancar = () => {
+      const i = lancadas++;
+      const controle = new AbortController();
+      controles[i] = controle;
+      const teto = Math.max(1,
+        Math.min(tetoTentativa, restante()));
+      relogios.push(setTimeout(() => controle.abort(), teto));
+      // Demorou sem responder: segunda chave entra junto,
+      // sem esperar a primeira estourar o teto inteiro.
+      if (lancadas < participantes)
+        relogios.push(setTimeout(talvezProxima,
+          Math.min(esperaSegunda, Math.max(1, restante()))));
+      (async () => {
+        const ehCasa = i >= infos.length;
+        try {
+          let r, dados, texto = "";
+          if (ehCasa) {
+            const caminho = process.env.CASA_CHAT_CAMINHO ||
+              "/cliente/diamante-black/conversar";
+            const audio = partes.find((x) => x.inline_data);
+            const pedido = partes.map((x) => x.text || "")
+              .join(" ").trim();
+            r = await fetch(
+              casaBase.replace(/\/+$/, "") + caminho,
+              { method: "POST", signal: controle.signal,
+                headers: { "content-type": "application/json",
+                  "x-diamante-black-key": casaChave },
+                body: JSON.stringify({
+                  mensagem: pedido, nivel: "so_pai",
+                  contexto_onix: [], historico: [],
+                  audio: audio ? "data:" +
+                    (audio.inline_data.mime_type ||
+                      "audio/ogg") + ";base64," +
+                    audio.inline_data.data : null,
+                }) });
+            dados = await r.json().catch(() => ({}));
+            // So conta se a Casa confirmar que ouviu.
+            if (r.ok && dados.audio_recebido === true &&
+                dados.resposta)
+              texto = String(dados.resposta);
+          } else {
+            r = await fetch(
+              "https://generativelanguage.googleapis.com" +
+              "/v1beta/models/" + modelo + ":generateContent",
+              { method: "POST", signal: controle.signal,
+                headers: { "content-type": "application/json",
+                  "x-goog-api-key": infos[i].valor },
+                body: JSON.stringify(
+                  { contents: [{ parts: partes }] }) });
+            dados = await r.json().catch(() => ({}));
+            await registrarUso(armarioAtual, i, modelo,
+              r.status);
+            if (r.ok) texto = textoDe(dados);
+          }
+          if (vencida) return;
+          if (r.ok && texto) {
+            vencida = true;
+            limpar();
+            controles.forEach((c, j) => {
+              if (j !== i && c) c.abort();
+            });
+            resolve(texto);
+            return;
+          }
+          const erro = new Error(ehCasa
+            ? (r.ok ? "Casa nao confirmou audio"
+              : "Casa respondeu " + r.status)
+            : "Gemini respondeu " + r.status);
+          erro.status = r.ok ? 400 : r.status;
+          erro.chave_indice = i;
+          falhou(erro);
+        } catch (erro) {
+          if (vencida) return; // cancelada: outro ganhou
+          if (!ehCasa)
+            await registrarUso(armarioAtual, i, modelo, null);
+          const e = new Error(erro.name === "AbortError"
+            ? "Gemini demorou demais"
+            : "sem falar com a Gemini");
+          e.chave_indice = i;
+          falhou(e);
+        }
+      })();
+    };
+    lancar();
+  });
+
+  for (let vez = 0; vez < 2; vez++) {
+    if (vez > 0) {
+      const espera = Number(process.env.GEMINI_RETRY_MS) ||
+        3000;
+      if (restante() <= espera) break;
+      await new Promise((r) => setTimeout(r, espera));
+    }
+    try {
+      return await rodada();
+    } catch (erro) {
+      ultimo = erro;
+      const passageiro = !erro.status ||
+        [429, 500, 502, 503, 504].includes(erro.status);
+      // Demora nas duas em paralelo ja consumiu o tempo:
+      // nao repete rodada, senao a fila fica presa.
+      if (!passageiro ||
+          restante() <= (Number(process.env.GEMINI_RETRY_MS) ||
+            3000) + 50 ||
+          /demorou demais/.test(ultimo.message))
+        throw ultimo;
+    }
+  }
+  throw ultimo;
+}
+
+// Redefinicao vence: mesmo pedido de antes, caminho
+// novo por baixo (escada de chaves + teto generoso).
+async function transcreverAudio(dados, mime) {
+  const texto = await geminiOuvindo([
+    { inline_data: { mime_type: mime || "audio/ogg",
+        data: Buffer.from(dados).toString("base64") } },
+    { text: "Transcreva em portugues, palavra por palavra, " +
+      "so o que foi falado neste audio. Sem comentario, " +
+      "sem aspas, sem inventar. Se nao der pra ouvir, " +
+      "responda so: nao consegui ouvir" },
+  ]);
+  return String(texto || "").trim();
+}
+async function ouvirAudio(dados, mime, pergunta) {
+  const texto = await geminiOuvindo([
+    { inline_data: { mime_type: mime || "audio/ogg",
+        data: Buffer.from(dados).toString("base64") } },
+    { text: "Ouça este audio inteiro. Responda em portugues " +
+      "neste formato exato:\nFALADO: <transcricao fiel>\n" +
+      "TOM: <tom, emocao, zoacao ou seriedade, curto>\n" +
+      (pergunta ? "Sobre a pergunta \"" +
+        String(pergunta).slice(0, 500) +
+        "\", acrescente:\nCONTEXTO: <o que o audio mostra " +
+        "pra responder, curto>\n" : "") +
+      "Sem inventar. Se nao der pra ouvir, responda so: " +
+      "nao consegui ouvir" },
+  ]);
+  const bruto = String(texto || "").trim();
+  if (!bruto || /^n[aã]o consegui ouvir/i.test(bruto))
+    return null;
+  const pega = (rotulo) => {
+    const m = bruto.match(new RegExp(rotulo + ":\\s*([\\s\\S]*?)" +
+      "(?=\\n(?:FALADO|TOM|CONTEXTO):|$)", "i"));
+    return m ? m[1].trim() : "";
+  };
+  return { transcricao: pega("FALADO") || bruto,
+    tom: pega("TOM"), contexto: pega("CONTEXTO") };
+}
+module.exports = { ...module.exports,
+  transcreverAudio, ouvirAudio, geminiOuvindo };
