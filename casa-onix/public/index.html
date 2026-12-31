@@ -79,6 +79,15 @@ padding-top:8px;margin-top:8px}
 .painel-rodape b{color:#38e1ff;font-size:14px}
 .painel-cotas{font-size:13px;line-height:1.55;color:#dbeafe;white-space:pre-wrap}
 #memoria-barra{width:100%;height:14px;display:block;accent-color:#22c55e}
+
+/* Marcador de volta ao compacto (pai, 30/12: ficou
+   tamanho do mundo). So o marcador: uma linha de
+   numeros e barra fina. Biblioteca nao muda. */
+#memoria-marcador{padding:6px 8px;margin:4px 0;border-radius:10px}
+#memoria-marcador .painel-topo{display:none}
+#memoria-cartoes{display:none}
+#memoria-barra{height:6px;margin:0 0 4px}
+#memoria-texto{font-size:12px;line-height:1.4;color:#dbeafe}
 </style>
 </head>
 <body>
@@ -621,6 +630,7 @@ function mostrarBiblioteca(d){
     '</b></span><span>Última atualização<br><b>'+hora(Date.now())+
     '</b></span></div>';
 }
+
 async function chamarBiblioteca(caminho,metodo){
   const chave=document.getElementById('chave').value||
     localStorage.getItem('chave-casa-onix')||'';
