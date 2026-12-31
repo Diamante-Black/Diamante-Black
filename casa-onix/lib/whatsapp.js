@@ -158,8 +158,22 @@ class WhatsAppDiamante {
     // injetaveis pra teste; no real, Baileys + Gemini.
     this.baixarMidiaWhats = opcoes.baixarMidiaWhats || null;
     this.transcreverAudio = opcoes.transcreverAudio || null;
+    this.ouvirAudio = opcoes.ouvirAudio || null;
   }
-  async ouvirAudioDoDono(msg) {
+  audioCitado(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    for (const parte of [m.extendedTextMessage, m.imageMessage,
+        m.videoMessage, m.documentMessage, m.audioMessage]) {
+      const citado = parte && parte.contextInfo &&
+        parte.contextInfo.quotedMessage;
+      if (!citado) continue;
+      const q = this.desembrulhar(citado);
+      if (q.audioMessage)
+        return { key: msg.key, message: citado };
+    }
+    return null;
+  }
+  async ouvirAudioDoDono(msg, pergunta, soTranscrever) {
     const m = this.desembrulhar(msg && msg.message);
     const audio = m.audioMessage || {};
     const segundos = Number(audio.seconds) || 0;
@@ -183,12 +197,21 @@ class WhatsAppDiamante {
       return { erro: "grande" };
     const mime = String(audio.mimetype || "audio/ogg")
       .split(";")[0];
-    const transcrever = this.transcreverAudio ||
-      require("./rag").transcreverAudio;
-    const texto = await transcrever(dados, mime);
-    if (!texto || /^n[aã]o consegui ouvir/i.test(texto))
+    if (soTranscrever) {
+      const transcrever = this.transcreverAudio ||
+        require("./rag").transcreverAudio;
+      const texto = await transcrever(dados, mime);
+      if (!texto || /^n[aã]o consegui ouvir/i.test(texto))
+        return { erro: "nao-ouvi" };
+      return { texto: texto.slice(0, 4000), transcricao: true };
+    }
+    // Ouvir de verdade: tom e zoacao junto da pergunta.
+    const ouvir = this.ouvirAudio ||
+      require("./rag").ouvirAudio;
+    const ouvido = await ouvir(dados, mime, pergunta || "");
+    if (!ouvido || !ouvido.transcricao)
       return { erro: "nao-ouvi" };
-    return { texto: texto.slice(0, 4000) };
+    return { ouvido };
   }
   marcarEnviada(resultadoEnvio, texto) {
     const id = resultadoEnvio && resultadoEnvio.key &&
@@ -824,12 +847,39 @@ class WhatsAppDiamante {
         ")");
       const citado = this.textoCitado(msg);
       let textoBruto = this.textoDaMensagem(msg).trim();
-      if (!textoBruto && tipo === "audio" && this.sock) {
+      // Cirurgia Esmeralda: audio citado + pergunta sem
+      // pedir transcricao vai pra ouvir de verdade, nunca
+      // pro escolhedor roubar pra transcricao seca.
+      // !transcrever / "transcreve" explicito transcreve.
+      const audioAlvo = tipo === "audio" ? msg
+        : this.audioCitado(msg);
+      const querTranscrever =
+        /^!transcrever\b/i.test(textoBruto) ||
+        /\btranscrev|escreve em texto/i.test(textoBruto);
+      if (audioAlvo && this.sock &&
+          (!textoBruto || querTranscrever ||
+           tipo !== "audio")) {
         try {
-          const ouvido = await this.ouvirAudioDoDono(msg);
-          if (ouvido.texto) {
-            textoBruto = ouvido.texto;
-            this.registrar("audio do dono ouvido e transcrito");
+          const ouvido = await this.ouvirAudioDoDono(
+            audioAlvo, textoBruto, querTranscrever);
+          if (ouvido.transcricao) {
+            await this.enviarTexto(remetente,
+              "🎙️ " + ouvido.texto);
+            this.registrar("audio transcrito pro dono");
+            continue;
+          }
+          if (ouvido.ouvido) {
+            const o = ouvido.ouvido;
+            textoBruto = (textoBruto
+              ? textoBruto + "\n" : "") +
+              "[audio que o pai mandou, ouvido de verdade] " +
+              "Falado: \"" + o.transcricao.slice(0, 3000) + "\"" +
+              (o.tom ? " Tom: " + o.tom.slice(0, 300) : "") +
+              (o.contexto
+                ? " Contexto: " + o.contexto.slice(0, 500) : "") +
+              "\nResponda ao pai no contexto, levando o tom " +
+              "em conta, sem repetir a transcricao inteira.";
+            this.registrar("audio do dono ouvido com tom");
           } else {
             await this.enviarTexto(remetente, ouvido.erro === "grande"
               ? "Pai, esse áudio é grande demais pra eu ouvir aqui (teto 5 minutos). Manda um mais curto. 💎"
@@ -928,7 +978,9 @@ function partirTextoInteiro(texto) {
   const partes = [];
   let resto = inteiro;
   while (resto.length > TETO_MENSAGEM_WHATS) {
-    let corte = resto.lastIndexOf("\n", TETO_MENSAGEM_WHATS);
+    let corte = resto.lastIndexOf("\n\n", TETO_MENSAGEM_WHATS);
+    if (corte < TETO_MENSAGEM_WHATS / 2)
+      corte = resto.lastIndexOf("\n", TETO_MENSAGEM_WHATS);
     if (corte < TETO_MENSAGEM_WHATS / 2)
       corte = resto.lastIndexOf(" ", TETO_MENSAGEM_WHATS);
     if (corte < TETO_MENSAGEM_WHATS / 2)
@@ -942,8 +994,19 @@ function partirTextoInteiro(texto) {
 }
 WhatsAppDiamante.prototype.enviarTexto =
   async function enviarTextoInteiro(para, texto) {
-    for (const parte of partirTextoInteiro(texto))
-      await enviarTextoAntesPartes.call(this, para, parte);
+    // Parte que falha nao trava as proximas; erro fica
+    // visivel no terminal (log do pai).
+    let falhas = 0;
+    for (const parte of partirTextoInteiro(texto)) {
+      try {
+        await enviarTextoAntesPartes.call(this, para, parte);
+      } catch {
+        falhas++;
+        this.registrar("erro simples: parte da resposta " +
+          "grande falhou, seguindo pras proximas");
+      }
+    }
+    if (falhas) throw new Error("partes falharam: " + falhas);
   };
 module.exports = { ...module.exports,
   partirTextoInteiro, TETO_MENSAGEM_WHATS };

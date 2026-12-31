@@ -834,3 +834,33 @@ async function transcreverAudio(dados, mime) {
   return String(texto || "").trim();
 }
 module.exports = { ...module.exports, transcreverAudio };
+
+// Ouvir de verdade (pacote Esmeralda 2026-12-31): nao e
+// transcricao seca. A Gemini ouve tom, zoacao e contexto
+// junto da pergunta; o cerebro responde com isso na mesa.
+async function ouvirAudio(dados, mime, pergunta) {
+  const texto = await gerar([
+    { inline_data: { mime_type: mime || "audio/ogg",
+        data: Buffer.from(dados).toString("base64") } },
+    { text: "Ouça este audio inteiro. Responda em portugues " +
+      "neste formato exato:\nFALADO: <transcricao fiel>\n" +
+      "TOM: <tom, emocao, zoacao ou seriedade, curto>\n" +
+      (pergunta ? "Sobre a pergunta \"" +
+        String(pergunta).slice(0, 500) +
+        "\", acrescente:\nCONTEXTO: <o que o audio mostra " +
+        "pra responder, curto>\n" : "") +
+      "Sem inventar. Se nao der pra ouvir, responda so: " +
+      "nao consegui ouvir" },
+  ], 90000);
+  const bruto = String(texto || "").trim();
+  if (!bruto || /^n[aã]o consegui ouvir/i.test(bruto))
+    return null;
+  const pega = (rotulo) => {
+    const m = bruto.match(new RegExp(rotulo + ":\\s*([\\s\\S]*?)" +
+      "(?=\\n(?:FALADO|TOM|CONTEXTO):|$)", "i"));
+    return m ? m[1].trim() : "";
+  };
+  return { transcricao: pega("FALADO") || bruto,
+    tom: pega("TOM"), contexto: pega("CONTEXTO") };
+}
+module.exports = { ...module.exports, ouvirAudio };

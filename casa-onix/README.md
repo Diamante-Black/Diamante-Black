@@ -1115,3 +1115,8 @@ Teste: teste-pagina-inteira-sem-limite.js (PDF real).
 Gemini bibliotecária transcreve; o texto vai pro cérebro
 responder. Grupo/comum continua sem resposta.
 Teste: teste-audio-whatsapp.js.
+Pacote Esmeralda 2026-12-31, etapa audio: ouvir de
+verdade (tom/zoacao junto da pergunta, audio citado
+tambem), !transcrever intacto; resposta grande em
+partes de ~3.500 por secao/linha, 6s entre mensagens,
+parte que falha nao trava as proximas.
