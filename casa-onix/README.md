@@ -1098,3 +1098,14 @@ pág. 5 = Quijana). Tempo certo: primeiro a bibliotecária
 acha, depois o RAG entrega, por último o Diamante Black
 responde — busca esperada em fila (await), nunca junto com
 o cérebro, no chat e no WhatsApp.
+
+## Página inteira, sem limite (2026-12-30, noite)
+
+Página 5 do Pequeno Príncipe veio cortada em 900 letras
+(a página tem 1.166). Limite tirado: pediu página,
+entrega a página INTEIRA, sem cortar nem resumir, no
+chat e no WhatsApp; só corta se ele pedir N linhas.
+Texto grande no WhatsApp vai em mensagens numeradas
+seguidas (1/N, 2/N...), sem perder letra. Fallback de
+trechos também sem corte de 900.
+Teste: teste-pagina-inteira-sem-limite.js (PDF real).

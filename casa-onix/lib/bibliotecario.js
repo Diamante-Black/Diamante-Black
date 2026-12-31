@@ -1454,3 +1454,26 @@ async function responderPaginaRecuperando(armario, pergunta,
 module.exports = { ...module.exports,
   responderPagina: responderPaginaRecuperando,
   recuperarPaginasGuardadas };
+
+// =================================================
+// Pagina INTEIRA, sem limite (ordem do pai,
+// 2026-12-30 23:39): pagina 5 do Pequeno Principe
+// veio quase toda, faltou o finalzinho. Causa: o
+// trechoDaPagina de cima cortava em 900 letras quando
+// ele nao dizia "toda" — a pagina tem 1.166. Regra
+// nova: pediu pagina, entrega a pagina INTEIRA, sem
+// cortar e sem resumir, no chat e no WhatsApp. So
+// corta se ele mesmo pedir N linhas. So acrescentando:
+// a funcao de cima fica, esta vence ela.
+// =================================================
+trechoDaPagina = function trechoDaPaginaInteira(texto, pedido) {
+  const limpoTexto = String(texto || "")
+    .replace(/\s+/g, " ").trim();
+  if (pedido && pedido.linhas) {
+    const frases = limpoTexto.match(/[^.!?…]+[.!?…]+/g) ||
+      [limpoTexto];
+    return frases.slice(0, pedido.linhas).join(" ").trim();
+  }
+  return limpoTexto;
+};
+module.exports = { ...module.exports, trechoDaPagina };

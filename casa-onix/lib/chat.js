@@ -2848,3 +2848,26 @@ module.exports = { ...module.exports,
     comTetoBusca(pergunta, () => whatsAntesTeto(
       armario, pergunta, nivel, canal)),
 };
+
+// =================================================
+// Trecho inteiro, sem limite (ordem do pai,
+// 2026-12-30 23:39): o fallback de trechos cortava
+// cada trecho em 900 letras. Pediu conteudo, entrega
+// o trecho guardado INTEIRO, sem cortar nem resumir.
+// So acrescentando: a funcao de cima fica, esta vence.
+// =================================================
+trechosOrganizados = function trechosOrganizadosInteiros(busca) {
+  const rotulo = {
+    inicio: "do começo", fim: "do final",
+    resumo: "do começo, do meio e do final",
+    trecho: "do livro", tema: "sobre isso",
+  }[busca.intencao] || "do livro";
+  return "📚 Trechos " + rotulo +
+    (busca.livro ? " de " + busca.livro : "") +
+    ", pai:\n\n" +
+    busca.trechos.map((t, i) =>
+      (i + 1) + ". " + nomeBonito(t.titulo) +
+      " (pedaço " + (Number(t.ordem) + 1) + "):\n" +
+      String(t.trecho).replace(/\s+/g, " ").trim()
+    ).join("\n\n");
+};

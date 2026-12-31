@@ -851,3 +851,43 @@ class WhatsAppDiamante {
 module.exports = { WhatsAppDiamante, reconhecer, soDigitos,
   numeroValido, decidirQueda, reconhecerComLid,
   numeroLimpo, mesmoNumero, formasNumero };
+
+// =================================================
+// Texto grande inteiro, em partes numeradas (ordem
+// do pai, 2026-12-30 23:39): pagina pedida entrega
+// INTEIRA, sem cortar nem resumir. Se for grande pro
+// WhatsApp, vai em mensagens numeradas seguidas
+// (1/N, 2/N...), na ordem, sem perder letra. Texto
+// que cabe vai numa mensagem so, como sempre.
+// So acrescentando: o enviarTexto de cima fica, este
+// envolve ele.
+// =================================================
+const enviarTextoAntesPartes =
+  WhatsAppDiamante.prototype.enviarTexto;
+const TETO_MENSAGEM_WHATS = 3500;
+function partirTextoInteiro(texto) {
+  const inteiro = String(texto || "");
+  if (inteiro.length <= TETO_MENSAGEM_WHATS)
+    return [inteiro];
+  const partes = [];
+  let resto = inteiro;
+  while (resto.length > TETO_MENSAGEM_WHATS) {
+    let corte = resto.lastIndexOf("\n", TETO_MENSAGEM_WHATS);
+    if (corte < TETO_MENSAGEM_WHATS / 2)
+      corte = resto.lastIndexOf(" ", TETO_MENSAGEM_WHATS);
+    if (corte < TETO_MENSAGEM_WHATS / 2)
+      corte = TETO_MENSAGEM_WHATS;
+    partes.push(resto.slice(0, corte).trimEnd());
+    resto = resto.slice(corte).trimStart();
+  }
+  if (resto) partes.push(resto);
+  return partes.map((parte, i) =>
+    "(" + (i + 1) + "/" + partes.length + ")\n" + parte);
+}
+WhatsAppDiamante.prototype.enviarTexto =
+  async function enviarTextoInteiro(para, texto) {
+    for (const parte of partirTextoInteiro(texto))
+      await enviarTextoAntesPartes.call(this, para, parte);
+  };
+module.exports = { ...module.exports,
+  partirTextoInteiro, TETO_MENSAGEM_WHATS };
