@@ -52,7 +52,15 @@ function itensDoTexto(texto) {
     const partes = limpa.split(/\t+|\s{2,}/)
       .map((p) => p.trim()).filter(Boolean);
     if (partes.length > 1) colunas++;
-    itens.push(...partes);
+    // Coluna que e so emoji cola no significado do
+    // lado (exemplo do pai: "💚 Coração verde" numa
+    // linha so, nunca emoji solto numa e texto noutra).
+    for (let i = 0; i < partes.length; i++) {
+      if (soEmoji(partes[i]) && partes[i + 1]) {
+        itens.push(partes[i] + " " + partes[i + 1]);
+        i++;
+      } else itens.push(partes[i]);
+    }
   }
   return { itens, colunas };
 }
@@ -67,9 +75,25 @@ function ehLista(itens, colunas) {
 // Monta a lista bonita: numerada, um item por
 // linha, emoji, espaco e linha em branco entre um
 // e outro -- nunca tudo batalhado.
+function soEmoji(texto) {
+  const t = String(texto || "").trim();
+  return t.length > 0 && t.length <= 8 &&
+    !/[0-9A-Za-zÀ-ÿ]/.test(t) &&
+    /\p{Extended_Pictographic}/u.test(t);
+}
+
+function comecaComEmoji(texto) {
+  return /^\p{Extended_Pictographic}/u
+    .test(String(texto || "").trim());
+}
+
+// Item que ja traz o emoji dele nao ganha outro:
+// sai "1. 💚 Coração verde", do exemplo do pai.
 function montarLista(itens) {
   return itens.map((item, i) =>
-    (i + 1) + ". 🔹 " + item).join("\n\n");
+    (i + 1) + ". " +
+    (comecaComEmoji(item) ? item : "🔹 " + item))
+    .join("\n\n");
 }
 
 // Organiza texto de conteudo sem perder palavra:
@@ -142,3 +166,66 @@ module.exports = {
   montarArquivo,
   organizarListaBatalhada,
 };
+
+// =================================================
+// Prometeu, entrega (ordem do pai, 2026-12-31):
+// pediu a tabela de emojis organizada e o Diamante
+// respondeu "ja trago a tabela organizada" e
+// "mando ja pra voce conferir" -- duas promessas,
+// entrega nenhuma. Regra: pedido de tabela/lista/
+// arquivo do armario busca, monta bonito e entrega
+// na MESMA resposta, sem prometer pra depois. Se
+// nao achar, honesto na hora.
+// =================================================
+function semAcento(texto) {
+  return String(texto || "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+// Pedido de tabela/lista/guia do armario, do jeito
+// do pai ("quero a tabela de emojis com os
+// significados", "manda sua tabela de emojis ai").
+// Nao rouba contagem de livro, genero, grupo,
+// historico nem midia: esses tem caminho proprio.
+function ehPedidoTabelaLista(pergunta) {
+  if (ehReacao(pergunta)) return false;
+  const p = semAcento(pergunta)
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (/\b(livros?|genero|comedia|terror|romance|grupo|historico|conversa|pagina|foto|imagem|video|audio|quantos|quais)\b/
+      .test(p)) return false;
+  if (!/\b(tabela|lista|guia)\b/.test(p)) return false;
+  return /\b(manda|mostra|cade|quero|entrega|envia|passa|traz|devolve|pega|busca)\b/
+    .test(p);
+}
+
+// Promessa de entrega sem a entrega junto: fala
+// que ja traz/manda, mas a resposta nao traz lista
+// nem arquivo nenhum. Resposta com a entrega de
+// verdade (itens numerados ou arquivo etiquetado)
+// nunca e promessa vazia.
+const PROMESSAS = [
+  /\bja\s+(trago|mando|envio|entrego|puxo|busco)\b/,
+  /\bmando\s+ja\b/,
+  /\btrago\s+(a|o|essa|esse)\s+(tabela|lista|arquivo|guia)\b/,
+  /\b(to|tou|estou)\s+(puxando|buscando|montando|organizando)\b/,
+  /\bdeixa\s+comigo\s+que\s+(ja|eu)\b/,
+  /\bvou\s+(puxar|buscar|montar|organizar|trazer)\b[^.]{0,60}\b(tabela|lista|arquivo|guia)\b/,
+  /\bmando\s+(ja\s+)?(pra|para)\s+(voce|vc|ti)\s+conferir\b/,
+  /\bja\s+trago\b[^.]{0,60}\bconferir\b/,
+];
+
+function ehPromessaSemEntrega(texto) {
+  const bruto = String(texto || "");
+  if (!bruto.trim()) return false;
+  // Entrega de verdade junto: nao e promessa vazia.
+  const numerados =
+    (bruto.match(/(?:^|\n)\s*\d{1,3}[.)]\s+\S/g) || [])
+      .length;
+  if (numerados >= 3 || /^📄/m.test(bruto)) return false;
+  const p = semAcento(bruto);
+  return PROMESSAS.some((padrao) => padrao.test(p));
+}
+
+module.exports = { ...module.exports,
+  soEmoji, comecaComEmoji, ehPedidoTabelaLista,
+  ehPromessaSemEntrega };

@@ -3260,3 +3260,74 @@ module.exports = { ...module.exports,
       await whatsAntesEtiqueta(armario, pergunta, ...resto)),
   etiquetador,
 };
+
+// =================================================
+// Prometeu, entrega (ordem do pai, 2026-12-31):
+// ultima barreira. Se o cerebro/bibliotecaria
+// responder prometendo ("ja trago", "mando ja")
+// sem a entrega junto, a promessa nao chega no
+// pai: busca a tabela/lista/arquivo no armario e
+// entrega montado na MESMA resposta; nao achando,
+// honesto na hora. Conversa comum e entrega de
+// verdade passam do jeito que vieram.
+// So acrescentando: envolve os de cima.
+// =================================================
+async function cumprirPromessa(armario, pergunta,
+    nivel, resultado) {
+  if (!resultado || resultado.erro ||
+      typeof resultado.resposta !== "string")
+    return resultado;
+  if (etiquetador.ehReacao(pergunta)) return resultado;
+  const gerado = resultado.cerebro_ligado === true ||
+    resultado.origem_resposta === "gemini_bibliotecaria";
+  if (!gerado) return resultado;
+  if (!etiquetador.ehPromessaSemEntrega(
+      resultado.resposta)) return resultado;
+  const falaDele = String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  let entrega = null;
+  try {
+    entrega = await rag.entregarArquivo(
+      armario, falaDele, nivel || "so_pai");
+  } catch { entrega = null; }
+  if (entrega && entrega.resposta &&
+      entrega.origem_resposta !== "tabela_nao_achei") {
+    try {
+      const registro = await armario.registrarTrocaChat({
+        pergunta: falaDele, resposta: entrega.resposta,
+        nivel: nivel || "so_pai",
+        origem: entrega.origem_resposta });
+      entrega.historico_guardado = registro.guardada;
+      entrega.historico_trocas = registro.total;
+    } catch { entrega.historico_guardado = false; }
+    return entrega;
+  }
+  // Nao achou pra cumprir: honesto na hora, sem
+  // promessa nova e sem fingir entrega.
+  resultado.resposta =
+    "Pai, falei que trazia e não trouxe — vacilo " +
+    "meu. Procurei aqui e não achei pra entregar " +
+    "agora, sem inventar. Pede a tabela/lista de " +
+    "novo do teu jeito que eu busco, monto e " +
+    "entrego junto na mesma resposta. 💎";
+  resultado.cerebro_ligado = false;
+  resultado.origem_resposta = "promessa_cumprida_honesto";
+  return resultado;
+}
+const chatAntesPromessa = module.exports.responderChat;
+const whatsAntesPromessa =
+  module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta, nivel,
+      historico, foto, anexo) => {
+    const r = await chatAntesPromessa(armario, pergunta,
+      nivel, historico, foto, anexo);
+    return foto || anexo ? r
+      : cumprirPromessa(armario, pergunta, nivel, r);
+  },
+  responderWhatsAppRapido: async (armario, pergunta,
+      nivel, canal) =>
+    cumprirPromessa(armario, pergunta, nivel,
+      await whatsAntesPromessa(armario, pergunta,
+        nivel, canal)),
+};

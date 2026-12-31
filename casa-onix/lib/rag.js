@@ -1546,3 +1546,97 @@ module.exports = { ...module.exports,
   },
   etiquetador: etiquetadorRag,
 };
+
+// =================================================
+// Prometeu, entrega (ordem do pai, 2026-12-31):
+// "quero a tabela de emojis organizada" nao caia
+// no caminho de entregar arquivo (so arquivo/
+// codigo entrava), caia no cerebro -- que prometeu
+// "ja trago" duas vezes e nao entregou nada.
+// Agora pedido de tabela/lista/guia busca no
+// armario, etiquetador monta bonito (um item por
+// linha, emoji + significado) e entrega na MESMA
+// resposta. Nao achou: honesto na hora, sem
+// prometer pra depois. So acrescentando.
+// =================================================
+const ehPedidoArquivoAntesPromessa =
+  module.exports.ehPedidoArquivo;
+const entregarArquivoAntesPromessa =
+  module.exports.entregarArquivo;
+
+async function entregarTabelaLista(armario, pergunta, nivel) {
+  const docs = await armario.documentosPorNivel(nivel);
+  const p = limpo(pergunta);
+  const genericas = new Set(["manda", "mostra", "cade",
+    "quero", "entrega", "envia", "passa", "traz",
+    "devolve", "pega", "busca", "tabela", "lista",
+    "guia", "organizado", "organizada",
+    "exemplo", "assim", "pai", "sua",
+    "seu", "essa", "esse", "aqui", "chat", "toda",
+    "todo", "inteira", "inteiro", "com", "para", "pra"]);
+  const termos = p.split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 2 && !genericas.has(t));
+  const notas = docs.map((d) => {
+    const nome = limpo(d.fonte || d.titulo);
+    const corpo = limpo([d.titulo, d.fonte,
+      ...(d.etiquetas || [])].join(" "))
+      .split(/[^a-z0-9]+/);
+    const batidos = termos
+      .filter((t) => corpo.includes(t)).length;
+    let nota = batidos * 10;
+    // Tabela/lista/guia no nome vale: e o que ele
+    // pediu, nao um trecho qualquer do assunto.
+    // Bonus so com assunto batendo: tabela de
+    // precos nao entrega tabela de emojis.
+    if (batidos && /\b(tabela|lista|guia)\b/.test(nome))
+      nota += 5;
+    if (termos.length && termos
+        .every((t) => corpo.includes(t))) nota += 3;
+    return { d, nota };
+  }).filter((x) => x.nota > 0)
+    .sort((a, b) => b.nota - a.nota);
+  const base = { cerebro_ligado: false,
+    origem_resposta: "arquivo_armario",
+    pedacos_usados: 0, etiquetado: true };
+  if (!notas.length)
+    return { ...base, documentos_usados: [],
+      origem_resposta: "tabela_nao_achei",
+      resposta: "Pai, procurei no armário agora e " +
+        "não achei essa tabela/lista pra entregar, " +
+        "sem inventar. Se ela entrou com outro " +
+        "nome, me fala o nome que eu pego e " +
+        "entrego junto. 💎" };
+  // Empate entre parentes (ex.: lista de emojis e
+  // guia de emojis): entrega o de maior nota na
+  // mesma resposta, sem devolver pergunta nem
+  // promessa. Quem desempata e o nome mais perto
+  // do pedido; persistindo, o primeiro achado.
+  const doc = notas[0].d;
+  const texto = await textoInteiro(armario, doc.id, nivel);
+  if (!texto)
+    return { ...base, documentos_usados: [doc.titulo],
+      origem_resposta: "tabela_nao_achei",
+      resposta: "Pai, achei \"" + doc.titulo +
+        "\" no armário, mas o conteúdo dele não " +
+        "veio pra montar a tabela agora, sem " +
+        "inventar. 💎" };
+  const nome = doc.fonte || doc.titulo;
+  return { ...base, documentos_usados: [doc.titulo],
+    arquivo: { id: doc.id, nome },
+    resposta: etiquetadorRag.montarArquivo(nome, texto) };
+}
+
+module.exports = { ...module.exports,
+  ehPedidoArquivo: (pergunta) =>
+    ehPedidoArquivoAntesPromessa(pergunta) ||
+    etiquetadorRag.ehPedidoTabelaLista(pergunta),
+  entregarArquivo: async (armario, pergunta, nivel) => {
+    if (etiquetadorRag.ehReacao(pergunta)) return null;
+    if (etiquetadorRag.ehPedidoTabelaLista(pergunta))
+      return entregarTabelaLista(
+        armario, pergunta, nivel || "so_pai");
+    return entregarArquivoAntesPromessa(
+      armario, pergunta, nivel);
+  },
+  entregarTabelaLista,
+};
