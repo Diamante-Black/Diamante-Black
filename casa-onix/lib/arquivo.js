@@ -19,11 +19,12 @@ const FATIA_BYTES = 384 * 1024;
 // dentro do codigo continua barrado (ver fim do arquivo).
 const CODIGO_EXT = [".js", ".mjs", ".cjs", ".ts", ".html",
   ".htm", ".css", ".py", ".php", ".java", ".c", ".cpp",
-  ".h", ".sh", ".yml", ".yaml", ".xml", ".sql"];
+  ".h", ".sh", ".yml", ".yaml", ".xml", ".sql",
+  ".jsx", ".tsx", ".kt", ".go", ".rs"];
 const TEXTO_EXT = [".txt", ".md", ".json", ".csv",
   ...CODIGO_EXT];
 const IMAGEM_EXT = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
-const SEGREDO = /(mongodb(\+srv)?:\/\/|api[_-]?key|token|senha|password|cookie|bearer\s)/i;
+const SEGREDO = /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 const envios = new Map();
 let processando = false;
 
@@ -441,7 +442,7 @@ module.exports = {
 // nada gravado e erro honesto, nunca ok; sucesso so
 // depois de conferir documento + pedacos no banco.
 const SEGREDO_DE_VERDADE =
-  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\bbearer\s+[a-z0-9._-]{8,})/i;
+  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 async function guardarTexto(armario, caminho, nome, opcoes,
   textoPronto) {
   const titulo = (opcoes.titulo || nome).slice(0, 120);

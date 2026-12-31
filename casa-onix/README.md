@@ -921,3 +921,61 @@ verdes. Grupo continua desligado.
   no aparelho e mostra primeira/segunda ok ou erro,
   organizado em portugues simples, sem valor de chave.
 - Prova nova testes/teste-botao-gemini.js.
+- Casa testa as duas Gemini sozinha ao subir, uma vez
+  so, e o /health mostra so gemini: [ok/erro, ok/erro]
+  (ou testando/sem_chave), sem valor, sem nome de
+  variavel e sem conteudo: o Onix le e reporta sem o
+  pai tocar em nada. Botao continua pra retestar.
+- Prova nova testes/teste-gemini-ao-subir.js.
+
+## Comparacao com codigo do irmao (2026-12-30)
+
+- Veio dele: codigo nao conta como livro; extensoes
+  .jsx/.tsx/.kt/.go/.rs no enviar arquivo; descricao
+  de imagem/video entra na busca; rota
+  GET /arquivo/baixar/:id entrega o arquivo inteiro
+  montado dos pedacos, respeitando nivel, 401 sem chave.
+- Nao veio: biblioteca/organizar da Gemini e descricao
+  automatica dependem do lib/rag.js dele, que nao veio
+  no pacote; sem ele seria simular. Fica pra quando o
+  arquivo chegar e o pai decidir sobre o aviso do
+  Google gratis.
+- Ficou nosso: duas Gemini com reserva e teste das
+  duas, botao na aba Chave, teste automatico ao subir
+  com estado no /health, desenha livre, codigo solto
+  com trava de segredo cravado.
+- Prova nova testes/teste-comparacao-irmao.js.
+
+## RAG do irmao + trava "senha e" (2026-12-30)
+
+- Comparacao das 3 versoes: GitHub 879273d (base),
+  pacote anterior do irmao (base antiga, dependia do
+  lib/rag.js que nao veio) e pacote novo sobre 879273d
+  (rag.js 328 linhas + acrescimos em chat/server/index,
+  armario igual ao que ja tinhamos incorporado).
+- Entrou do pacote novo, sem sobrescrever o local:
+  lib/rag.js (vetor de sentido nos pedacos, descricao
+  automatica de foto/video, busca por sentido com
+  resposta da Gemini bibliotecaria usando so os
+  trechos, entregar arquivo/codigo inteiro no chat e
+  no WhatsApp), rotas admin GET /biblioteca/status e
+  POST /biblioteca/organizar, organizacao sozinha a
+  cada 30s, tela com Biblioteca da Gemini e botao
+  Baixar arquivo inteiro. Rota /arquivo/baixar/:id
+  ficou a nossa, ja existente, sem duplicar.
+- bibliotecario.js nao veio no pacote novo; o nosso
+  (duas Gemini GEMINI_API_KEY_1/_2 com reserva) fica,
+  e o rag le qualquer variavel GEMINI...KEY do Render.
+- AVISO: no plano gratis o Google pode usar o que for
+  enviado. O rag manda pedacos e midia do armario,
+  inclusive nivel so_pai, pra Gemini. Pedaco com
+  segredo de verdade nao sai.
+- Furo fechado: "minha senha e abc123" (exemplo falso)
+  passava sem dois pontos. Trava agora barra senha/
+  token/chave "e" valor com numero, em chat, arquivo,
+  armario, historico (redige o valor inteiro) e rag,
+  sem voltar a barrar "desenha-me um carneiro".
+- Prova nova testes/teste-rag-irmao-senha.js 16/16
+  (Gemini falsa); 43 suites verdes no total.
+- NAO publicado: pai pediu comparacao primeiro e nao
+  aceitou cartao nesta etapa. Aguardando o "pode".

@@ -13,6 +13,9 @@ const { ICONES_PWA } = require("./lib/icones-pwa");
 // local usa motor falso por variavel, nunca pareia de
 // verdade; producao nao precisa de variavel nova.
 const { WhatsAppDiamante } = require("./lib/whatsapp");
+// RAG do irmao (2026-12-30, pacote sobre 879273d):
+// Gemini bibliotecaria organizando os armarios.
+const rag = require("./lib/rag");
 const armario = new Armario();
 const whatsapp = new WhatsAppDiamante(
   armario,
@@ -20,6 +23,26 @@ const whatsapp = new WhatsAppDiamante(
     responderWhatsAppRapido(armario, texto, nivel, contexto),
   { motorFalso: process.env.ONIX_WHATSAPP_FALSO === "sim" });
 const LIGADO = () => (process.env.DIAMANTE_BLACK_LIGADO || "sim") !== "nao";
+
+// Teste automatico das duas Gemini ao subir (correcao do
+// pai, 2026-12-30: "pedir pra vc testar nao eu"): a casa
+// testa as duas UMA vez na subida, guarda so ok/erro de
+// cada uma e o /health mostra so esse estado, sem valor
+// de chave, sem nome de variavel e sem conteudo. Assim o
+// Onix le o /health e reporta sem o pai tocar em nada.
+// Botao na aba Chave continua pra retestar quando quiser.
+let estadoGemini = ["testando", "testando"];
+async function testarGeminiAoSubir() {
+  try {
+    const bibliotecario = require("./lib/bibliotecario");
+    const r = await bibliotecario.testarBibliotecarioGemini();
+    const estado = (resultado) => !resultado ? "erro"
+      : resultado.ok ? "ok"
+      : resultado.sem_chave ? "sem_chave" : "erro";
+    estadoGemini = [estado(r.primeira), estado(r.segunda)];
+  } catch { estadoGemini = ["erro", "erro"]; }
+  return estadoGemini;
+}
 
 // Entrada com chave 2026-12-30 (pedido do pai, igual a
 // Turquesa): comparacao segura (hash + timingSafeEqual,
@@ -105,6 +128,7 @@ const servidor = http.createServer(async (req, res) => {
       const estado = await armario.estado();
       const saude = {
         ok: true, casa: "onix", ligado: LIGADO(), banco: estado.modo,
+        gemini: estadoGemini,
       };
       if (req.method === "HEAD") {
         res.writeHead(200, {
@@ -406,6 +430,25 @@ const servidor = http.createServer(async (req, res) => {
       const nivel = nivelPedido(req, corpo.nivel);
       return responder(res, 200, await armario.limparHistoricoChat(nivel));
     }
+    // Arquivo ou codigo inteiro, montado dos pedacos
+    // (comparacao com codigo do irmao, 2026-12-30; aqui
+    // sem o lib/rag.js dele, que nao veio no pacote).
+    if (req.method === "GET" &&
+        url.pathname.startsWith("/arquivo/baixar/")) {
+      if (!ehAdmin(req) && !ehLigacao(req))
+        return responder(res, 401, { erro: "sem chave" });
+      const texto = await armario.textoInteiro(
+        decodeURIComponent(
+          url.pathname.slice("/arquivo/baixar/".length)),
+        nivelPedido(req, url.searchParams.get("nivel")));
+      if (!texto)
+        return responder(res, 404,
+          { erro: "arquivo nao existe ou nivel nao alcanca" });
+      res.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "private, no-store" });
+      return res.end(texto);
+    }
     // Bibliotecario Gemini 2026-12-30: porta admin de
     // teste, chama a Gemini de verdade com a variavel
     // GEMINI_API_KEY do Render e responde so ok/erro
@@ -419,6 +462,17 @@ const servidor = http.createServer(async (req, res) => {
       const r = await bibliotecario
         .testarBibliotecarioGemini();
       return responder(res, 200, r);
+    }
+    // Biblioteca da Gemini (pacote do irmao): ver e
+    // adiantar a organizacao, so admin.
+    if (url.pathname === "/biblioteca/status" && req.method === "GET") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      return responder(res, 200, await rag.situacao(armario));
+    }
+    if (url.pathname === "/biblioteca/organizar" && req.method === "POST") {
+      if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
+      rag.organizar(armario); // segue em segundo plano
+      return responder(res, 200, await rag.situacao(armario));
     }
     // WhatsApp 2026-12-30: portas so admin, QR nunca
     // publico. Salvar numeros, ver status/QR, gerar QR e
@@ -463,13 +517,20 @@ if (require.main === module) {
       console.log("casa do Onix de pe, banco:", modo);
       // WhatsApp ja pareado volta sozinho da sessao do Mongo.
       whatsapp.retomar().catch(() => {});
+      // Duas Gemini testadas uma vez ao subir; resultado
+      // ok/erro de cada uma fica no /health, sem segredo.
+      testarGeminiAoSubir().catch(() => {});
+      // Um passo de organizacao a cada 30 segundos
+      // (pacote do irmao); sem chave Gemini, nao faz nada.
+      setInterval(() => rag.organizar(armario), 30000);
     }))
     .catch((erro) => {
       console.error("banco nao ligou:", erro.message);
       process.exit(1);
     });
 }
-module.exports = { servidor, armario, whatsapp };
+module.exports = { servidor, armario, whatsapp,
+  testarGeminiAoSubir };
 
 // Visao de foto 2026-12-30: leitura do corpo do /chat com
 // teto maior (foto comprimida na tela entra folgada), sem

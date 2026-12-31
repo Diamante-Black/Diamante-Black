@@ -101,11 +101,14 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <p>📂 PDF TXT ZIP código vídeos até 5 minutos, imagens só</p>
 <input id="arquivo-titulo" placeholder="Título do arquivo (opcional)">
 <input id="arquivo-etiquetas" placeholder="Etiquetas (opcional)">
-<input id="arquivo" type="file" accept=".pdf,.txt,.md,.json,.csv,.zip,.js,.mjs,.cjs,.ts,.html,.htm,.css,.py,.php,.java,.c,.cpp,.h,.sh,.yml,.yaml,.xml,.sql,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.m4v" onchange="escolherArquivo()">
+<input id="arquivo" type="file" accept=".pdf,.txt,.md,.json,.csv,.zip,.js,.mjs,.cjs,.ts,.jsx,.tsx,.html,.htm,.css,.py,.php,.java,.kt,.c,.cpp,.h,.sh,.yml,.yaml,.xml,.sql,.go,.rs,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.m4v" onchange="escolherArquivo()">
 <button onclick="enviarArquivo()">Enviar arquivo (sem teto)</button>
 <p id="recado-arquivo"></p>
 <button onclick="mostrarUltimaImagem()">Ver última imagem guardada</button>
 <img id="ultima-imagem" alt="Última imagem guardada no armário">
+<h3>📚 Biblioteca da Gemini</h3>
+<button onclick="organizarBiblioteca()">Organizar e ver andamento</button>
+<pre id="biblioteca-texto">Toque para ver.</pre>
 </section>
 <section class="grupo" data-abas="chat">
 <h2>💬 Chat — converse com Diamante Black</h2>
@@ -118,6 +121,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <div id="chat-resposta">Pronto.</div>
 <p id="chat-meta"></p>
 <div id="chat-fontes"></div>
+<button id="chat-baixar" style="display:none">⬇️ Baixar arquivo inteiro</button>
 <img id="chat-imagem" alt="Imagem guardada no armário">
 <video id="chat-video" controls playsinline style="width:100%;border-radius:12px;margin:8px 0;display:none"></video>
 </section>
@@ -387,6 +391,35 @@ async function verMemoria(silencioso){
   }catch(erro){if(!silencioso)texto.textContent='📊 memória: falha honesta, não contou agora.';}
 }
 verMemoria();
+function mostrarBaixar(arquivo,chave){
+  const botao=document.getElementById('chat-baixar');
+  botao.style.display=arquivo?'block':'none';
+  if(!arquivo)return;
+  botao.onclick=async()=>{
+    const r=await fetch('/arquivo/baixar/'+arquivo.id,{headers:{'x-onix-key':chave}});
+    if(!r.ok){alert('Não consegui baixar');return;}
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(await r.blob());
+    link.download=arquivo.nome;
+    link.click();
+  };
+}
+async function organizarBiblioteca(){
+  const chave=document.getElementById('chave').value;
+  const texto=document.getElementById('biblioteca-texto');
+  if(!chave){texto.textContent='Cola e salva a chave primeiro';return;}
+  texto.textContent='Vendo...';
+  try{
+    const r=await fetch('/biblioteca/organizar',{method:'POST',headers:{'x-onix-key':chave}});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.erro||'falhou');
+    texto.textContent=['Chaves da Gemini no Render: '+d.chaves,
+      '🧩 Pedaços prontos: '+d.pedacos[0]+' de '+d.pedacos[1],
+      '🖼️ Imagens descritas: '+d.imagens[0]+' de '+d.imagens[1],
+      '🎬 Vídeos descritos: '+d.videos[0]+' de '+d.videos[1],
+      d.erro?'⚠️ '+d.erro:'Ele continua sozinho, aos poucos.'].join('\n');
+  }catch(erro){texto.textContent='Falha honesta: '+erro.message;}
+}
 async function limparHistorico(){
   const chave=document.getElementById('chave').value;
   const recado=document.getElementById('chat-historico-recado');
@@ -821,6 +854,8 @@ async function enviarChat(){
     if(d.historico_trocas)partes.push('lembrando '+d.historico_trocas+' troca(s)');
     meta.textContent=partes.join(' · ');
     mostrarFontesChat(d.pesquisa);
+    mostrarBaixar(d.arquivo,chave);
+    if(d.origem_resposta==='gemini_bibliotecaria'||d.origem_resposta==='arquivo_armario'){partes[partes.length-(d.historico_trocas?2:1)]=d.arquivo?'📄 arquivo do armário':'📚 Gemini bibliotecária';meta.textContent=partes.join(' · ');}
     if(foto||temVideo)tirarFotoChat();
     if(d.imagem&&(d.imagem.id||d.imagem.url)){
       const fotoGuardada=await fetch(d.imagem.url||('/imagem/'+d.imagem.id),{headers:{'x-onix-key':chave}});

@@ -39,6 +39,10 @@ function ehDocumentoRegras(doc) {
 function ehLivro(doc) {
   // Regras/projetos primeiro: nem etiqueta livro salva.
   if (ehDocumentoRegras(doc)) return false;
+  // Arquivo de codigo, mesmo grande, nao e livro
+  // (comparacao com codigo do irmao, 2026-12-30).
+  if (/\.(js|mjs|cjs|ts|jsx|tsx|html|htm|css|py|php|java|kt|c|cpp|h|sh|yml|yaml|xml|sql|go|rs)$/i
+      .test(String(doc.fonte || doc.titulo || ""))) return false;
   if (temEtiquetaLivro(doc)) return true;
   const tipo = limpo([doc.formato, doc.tipo, doc.categoria,
     doc.extensao, doc.mime].filter(Boolean).join(" "));

@@ -8,7 +8,7 @@
 // segredo so palavra inteira com contexto de valor, igual
 // ao upload: "senha:"/"token:" barra, "desenha-me" passa.
 const SEGREDO =
-  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\bbearer\s+[a-z0-9._-]{8,})/i;
+  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 
 function limpo(texto) {
   return String(texto || "").toLowerCase().normalize("NFD")
@@ -2639,3 +2639,42 @@ module.exports = { responderChat: responderChatPagina,
   responderWhatsAppRapido: responderWhatsAppPagina,
   ehPedidoHistorico, ehPerguntaGenero, generoPedido,
   bibliotecario };
+
+// RAG do Onix (2026-12-30): arquivo inteiro quando pedido e
+// Gemini bibliotecaria com os pedacos achados pelo sentido.
+// Sem chave ou sem achado, segue o caminho de sempre.
+const rag = require("./rag");
+async function tentarRag(armario, pergunta, nivel) {
+  const texto = String(pergunta || "").trim().slice(0, 1000)
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (!texto || SEGREDO.test(texto)) return null;
+  let resultado = null;
+  if (rag.ehPedidoArquivo(texto))
+    resultado = await rag.entregarArquivo(armario, texto, nivel);
+  else if (!ehEspecialSemConteudo(texto) &&
+      !bibliotecario.paginaPedida(texto) &&
+      !["inicio", "fim", "resumo"].includes(
+        bibliotecario.intencaoConteudo(texto)))
+    resultado = await rag.responder(armario, texto, nivel);
+  if (!resultado) return null;
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: texto, resposta: resultado.resposta, nivel,
+      origem: resultado.origem_resposta,
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch { resultado.historico_guardado = false; }
+  return resultado;
+}
+const chatSemRag = module.exports.responderChat;
+const whatsSemRag = module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta, nivel = "so_pai",
+      historico, foto, anexo) =>
+    (!foto && !anexo && await tentarRag(armario, pergunta, nivel)) ||
+    chatSemRag(armario, pergunta, nivel, historico, foto, anexo),
+  responderWhatsAppRapido: async (armario, pergunta, nivel = "so_pai", canal) =>
+    (await tentarRag(armario, pergunta, nivel)) ||
+    whatsSemRag(armario, pergunta, nivel, canal),
+};

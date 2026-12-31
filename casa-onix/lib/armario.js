@@ -3,7 +3,7 @@
 const crypto = require("crypto");
 
 const NIVEIS = { publico: 0, familia: 1, so_pai: 2 };
-const SEGREDO = /(mongodb(\+srv)?:\/\/|api[_-]?key|token|senha|password|cookie|bearer\s)/i;
+const SEGREDO = /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 
 function impressao(texto) {
   return crypto.createHash("sha256").update(texto).digest("hex");
@@ -12,7 +12,7 @@ function impressao(texto) {
 // 2026-12-30): trava so palavra inteira com contexto
 // de valor, ex. "senha:" barra, "desenha-me" passa.
 const SEGREDO_DE_VERDADE =
-  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\bbearer\s+[a-z0-9._-]{8,})/i;
+  /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 function semSegredo(...partes) {
   return !partes.some((p) => p && SEGREDO_DE_VERDADE.test(String(p)));
 }
@@ -283,7 +283,7 @@ class Armario {
       if ((NIVEIS[i.nivel] ?? 2) > teto) return;
       const corpo = palavras([i.titulo, i.documento_titulo, i.origem, i.fonte,
         (i.etiquetas || []).join(" "),
-        i.pagina === 1 ? "capa pagina 1" : ""].join(" "));
+        i.pagina === 1 ? "capa pagina 1" : "", i.descricao].join(" "));
       let pontos = termos.filter((t) => corpo.includes(t)).length;
       if (termos.includes("capa") && i.pagina === 1) pontos += 3;
       // Foto do pai 2026-12-30: se a mesma foto entrou antes
@@ -398,7 +398,7 @@ function redigirSegredoHistorico(texto) {
   // Palavra inteira (2026-12-30): "desenha-me" nao vira
   // "de[segredo removido]-me" no historico guardado.
   return String(texto || "").replace(
-    /(mongodb(\+srv)?:\/\/\S+|\bapi[_-]?key\b|\btoken\b|\bsenha\b|\bpassword\b|\bcookie\b|\bbearer\b)(\s*[:=]\s*\S+|\s+\S+)?/gi,
+    /(mongodb(\+srv)?:\/\/\S+|\bapi[_-]?key\b|\btoken\b|\bsenha\b|\bpassword\b|\bcookie\b|\bbearer\b)(\s*[:=]\s*\S+|\s+(?:é|e)\s+\S+|\s+\S+)?/gi,
     "[segredo removido]");
 }
 function fichaTroca(t) {
@@ -562,7 +562,7 @@ Armario.prototype.buscarVideo = async function (
   const avaliar = (v) => {
     if ((NIVEIS[v.nivel] ?? 2) > teto) return;
     const corpo = palavras([v.titulo, v.fonte,
-      (v.etiquetas || []).join(" ")].join(" "));
+      (v.etiquetas || []).join(" "), v.descricao].join(" "));
     let pontos = termos.filter((t) => corpo.includes(t)).length;
     // Sem termo que case: so devolve se houver um video so
     // naquele nivel, sem chutar entre varios.
@@ -786,4 +786,26 @@ Armario.prototype.paraCadaPedaco = async function (fn) {
   } else {
     for (const pedaco of this.pedacos) fn(pedaco);
   }
+};
+
+// Arquivo inteiro montado dos pedacos (comparacao com
+// codigo do irmao, 2026-12-30: rota /arquivo/baixar/:id
+// dele, aqui sem depender do lib/rag.js que nao veio).
+// Respeita nivel: quem nao alcanca, nao baixa.
+Armario.prototype.textoInteiro = async function (
+    documentoId, nivelQuemPergunta = "so_pai") {
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const doc = this.db
+    ? await this.col("documentos").findOne({ id: documentoId })
+    : this.documentos.find((d) => d.id === documentoId);
+  if (!doc || (NIVEIS[doc.nivel] ?? 2) > teto) return null;
+  const pedacos = this.db
+    ? await this.col("pedacos")
+        .find({ documento_id: documentoId })
+        .sort({ ordem: 1 }).toArray()
+    : this.pedacos
+        .filter((p) => p.documento_id === documentoId)
+        .sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+  if (!pedacos.length) return null;
+  return pedacos.map((p) => p.texto).join("");
 };
