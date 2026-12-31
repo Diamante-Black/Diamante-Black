@@ -44,20 +44,35 @@ async function tirar(a, chave) {
 // Devolve a resposta do comando, ou null se nao e
 // comando do caderno. perguntar = caminho normal.
 async function comando(a, pergunta, perguntar) {
-  const p = limpo(pergunta).replace(/^(filho|pai)[, ]+/, "")
-    .replace(/[?!.]+$/, "");
-  if (/^limpa(r)? (o )?caderno( de duvidas)?$/.test(p)) {
+  // Jeito do pai vale: oq/o que, vc/voce, sabe/soube,
+  // com ou sem hoje. So comando inteiro, sem roubar conversa.
+  const p = limpo(pergunta).replace(/[,;]+/g, " ")
+    .replace(/\s+/g, " ").trim()
+    .replace(/^(ai )?(filho|pai) +/, "")
+    .replace(/^(me (diz|fala)|fala ai|manda ai) +/, "")
+    .replace(/[?!. ]+$/, "");
+  const fim = "( hoje| agora)?( ai)?";
+  if (new RegExp("^(limpa|limpar|apaga|apagar|zera|zerar|esvazia)" +
+      "( ai)? (o |a |as )?(caderno( de duvidas)?|duvidas)" + fim + "$")
+      .test(p)) {
     for (const d of await listar(a)) await tirar(a, d.chave);
     return "Caderno limpo, pai.";
   }
-  if (/^(o que (voce|vc) nao soube( hoje)?|(ver |mostra )?(o )?caderno( de duvidas)?)$/.test(p)) {
+  if (new RegExp("^((o ?que|oq|quais( perguntas)?)( (voce|vc|tu))?" +
+      " nao (sabe|soube)( responder)?" + fim +
+      "|(ver|mostra|mostrar|manda|mandar|abre|abrir)? ?(ai )?(o )?" +
+      "caderno( de duvidas)?" + fim +
+      "|(o ?que|oq) (ficou|ta|esta) no caderno( de duvidas)?" + fim +
+      "|quais sao (as )?duvidas( do caderno)?" + fim + ")$").test(p)) {
     const todas = await listar(a);
     return todas.length
       ? "Não soube responder, pai:\n\n" + todas
           .map((d, i) => (i + 1) + ". " + d.pergunta).join("\n\n")
       : "Caderno vazio, pai.";
   }
-  if (/^testa(r)? (o )?caderno( de duvidas)?$/.test(p)) {
+  if (new RegExp("^(testa|testar|tenta|tentar)( ai| de novo)?" +
+      " (o |a |as )?(caderno( de duvidas)?|duvidas)" +
+      "( de novo)?" + fim + "$").test(p)) {
     const todas = (await listar(a)).slice(0, 5);
     if (!todas.length) return "Caderno vazio, pai.";
     const linhas = [];
