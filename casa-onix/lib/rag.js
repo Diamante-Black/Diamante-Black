@@ -1640,3 +1640,394 @@ module.exports = { ...module.exports,
   },
   entregarTabelaLista,
 };
+
+// =================================================
+// Busca por sentido rapida (item 3 do plano, escolha
+// do pai, 2026-12-31): antes, cada pergunta baixava
+// TODOS os pedacos com texto E vetor do Mongo pra
+// pontuar aqui; com 50 livros isso e dezenas de MB
+// por pergunta e pesa nos 512 MB. Agora:
+// 1) os vetores moram num cache compacto (1 byte por
+//    dimensao em vez de 4: 50 mil pedacos ~ 38 MB),
+//    carregado UMA vez, sem o texto dos pedacos;
+// 2) pergunta nova so confere se o armario mudou
+//    (contagem + ultimo id, pelo indice) e pontua no
+//    cache; texto so vem dos melhores candidatos;
+// 3) bonus de palavra igual continua, aplicado nos
+//    candidatos com texto ja na mao;
+// 4) ref escondido continua (rede neural usa o vetor
+//    do pedaco de verdade, buscado junto do texto).
+// Pedaco novo vetorizado muda a contagem e o cache
+// recarrega sozinho na pergunta seguinte. So
+// acrescentando: a versao de cima fica, esta vence.
+// =================================================
+let cacheVetores = null;
+let cacheVetoresCarregando = null;
+function estadoCacheVetores() {
+  return cacheVetores
+    ? { pedacos: cacheVetores.metas.length,
+        bytes: cacheVetores.dados.byteLength,
+        chave: cacheVetores.chave }
+    : { pedacos: 0, bytes: 0, chave: null };
+}
+function limparCacheVetores() {
+  cacheVetores = null;
+  cacheVetoresCarregando = null;
+}
+async function chaveCacheVetores(armario) {
+  const total = await armario.col("pedacos")
+    .countDocuments({ vetor: { $type: "binData" } });
+  const [ultimo] = await armario.col("pedacos")
+    .find({ vetor: { $type: "binData" } })
+    .project({ _id: 1 }).sort({ _id: -1 }).limit(1).toArray();
+  return total + "|" + (ultimo ? String(ultimo._id) : "-");
+}
+async function carregarCacheVetores(armario, chave) {
+  const total = Number(chave.split("|")[0]) || 0;
+  const dados = new Int8Array(total * DIMENSOES);
+  const metas = [];
+  const cursor = armario.col("pedacos")
+    .find({ vetor: { $type: "binData" } })
+    .project({ documento_id: 1, titulo: 1, nivel: 1,
+      ordem: 1, pagina: 1, vetor: 1 })
+    .batchSize(500);
+  for await (const p of cursor) {
+    if (metas.length >= total) break;
+    const v = deBinario(p.vetor);
+    const base = metas.length * DIMENSOES;
+    for (let i = 0; i < DIMENSOES; i++) {
+      const x = Math.round((v[i] || 0) * 127);
+      dados[base + i] = x > 127 ? 127 : x < -127 ? -127 : x;
+    }
+    metas.push({ _id: p._id, documento_id: p.documento_id,
+      titulo: p.titulo, nivel: p.nivel, ordem: p.ordem,
+      pagina: p.pagina });
+  }
+  cacheVetores = { chave, metas,
+    dados: metas.length === total
+      ? dados : dados.slice(0, metas.length * DIMENSOES) };
+  return cacheVetores;
+}
+async function cacheVetoresPronto(armario) {
+  const chave = await chaveCacheVetores(armario);
+  if (cacheVetores && cacheVetores.chave === chave)
+    return cacheVetores;
+  if (!cacheVetoresCarregando)
+    cacheVetoresCarregando = carregarCacheVetores(armario, chave)
+      .finally(() => { cacheVetoresCarregando = null; });
+  return cacheVetoresCarregando;
+}
+// Redefinicao vence (inclusive pras chamadas internas
+// de responder/entregarArquivo, igual as outras
+// redefinicoes desta casa).
+async function buscarPorSentido(armario, pergunta, nivel,
+    limite = 6) {
+  const teto = NIVEIS[nivel] ?? 0;
+  const [q] = await vetores([pergunta], "RETRIEVAL_QUERY");
+  const termos = limpo(pergunta).split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 3);
+  const pool = Math.min(120, Math.max(limite, limite * 3 + 20));
+  const candidatos = [];
+  const considerar = (meta, nota) => {
+    if ((NIVEIS[meta.nivel] ?? 2) > teto) return;
+    if (candidatos.length === pool &&
+        nota <= candidatos[pool - 1].nota) return;
+    candidatos.push({ meta, nota });
+    candidatos.sort((a, b) => b.nota - a.nota);
+    if (candidatos.length > pool) candidatos.pop();
+  };
+  let textos = null;
+  if (armario.db) {
+    const cache = await cacheVetoresPronto(armario);
+    const { metas, dados } = cache;
+    for (let n = 0; n < metas.length; n++) {
+      if ((NIVEIS[metas[n].nivel] ?? 2) > teto) continue;
+      const base = n * DIMENSOES;
+      let soma = 0;
+      for (let i = 0; i < DIMENSOES; i++)
+        soma += dados[base + i] * q[i];
+      considerar(metas[n], soma / 127);
+    }
+    if (candidatos.length) {
+      const ids = candidatos.map((c) => c.meta._id);
+      const achados = await armario.col("pedacos")
+        .find({ _id: { $in: ids } })
+        .project({ documento_id: 1, titulo: 1, texto: 1,
+          nivel: 1, ordem: 1, pagina: 1, vetor: 1 })
+        .batchSize(200).toArray();
+      textos = new Map(achados.map((p) => [String(p._id), p]));
+    }
+  } else {
+    for (const p of armario.pedacos || []) {
+      if (!p.vetor) continue;
+      const v = deBinario(p.vetor);
+      let nota = 0;
+      for (let i = 0; i < v.length; i++) nota += v[i] * q[i];
+      considerar(p, nota);
+    }
+    textos = new Map(candidatos.map((c) => [String(c.meta._id),
+      c.meta]));
+  }
+  const melhores = [];
+  for (const c of candidatos) {
+    const p = textos ? textos.get(String(c.meta._id)) : null;
+    if (!p || !p.texto) continue;
+    const corpo = limpo(p.titulo + " " + p.texto);
+    const nota = c.nota + Math.min(0.1,
+      termos.filter((t) => corpo.includes(t)).length * 0.02);
+    const item = { nota, documento_id: p.documento_id,
+      titulo: p.titulo, texto: p.texto, ordem: p.ordem,
+      pagina: p.pagina, nivel: p.nivel };
+    // escondido (nao sai no JSON): a rede neural usa o vetor
+    Object.defineProperty(item, "ref", { value: p });
+    melhores.push(item);
+  }
+  melhores.sort((a, b) => b.nota - a.nota);
+  return melhores.slice(0, limite);
+}
+module.exports = { ...module.exports, buscarPorSentido,
+  estadoCacheVetores, limparCacheVetores };
+
+// =================================================
+// Escolha por numero (print do pai, 2026-12-31
+// 13:54): ele pediu a tabela, o Diamante Black achou
+// 2 arquivos e perguntou qual, o pai respondeu "2"
+// e ele fingiu que nao tinha acesso ao Guia de
+// Emojis e Significados.pdf que ESTA no armario.
+// Causa: a lista numerada saia sem guardar as
+// opcoes; o "2" caia no cerebro, que nao sabe
+// entregar arquivo e inventou falta de acesso.
+// Agora: lista de escolha guarda as opcoes (10 min),
+// numero sozinho entrega o escolhido montado pelo
+// etiquetador na MESMA resposta; casa reiniciou e
+// perdeu a lista, recupera das opcoes numeradas da
+// ultima troca do historico. Nunca fingir que nao
+// tem acesso ao que esta no armario.
+// So acrescentando: envolve entregarArquivo de cima.
+// =================================================
+const escolhasPendentes = new Map();
+const ESCOLHA_TTL_MS = 10 * 60 * 1000;
+function limparEscolhasPendentes() {
+  escolhasPendentes.clear();
+}
+function numeroEscolha(pergunta) {
+  const p = limpo(pergunta)
+    .replace(/^\[citando: "[^"]*"\]\s*/, "").trim();
+  const achou = p.match(
+    /^(?:quero|manda|mostra|traz|pega|abre)?\s*(?:o|a|numero|opcao|n)?\s*(\d{1,2})\s*[.!)]?$/);
+  if (achou) return Number(achou[1]);
+  const porExtenso = { primeiro: 1, primeira: 1,
+    segundo: 2, segunda: 2, terceiro: 3, terceira: 3,
+    quarto: 4, quarta: 4, quinto: 5, quinta: 5 };
+  const extenso = p.match(
+    /^(?:quero|manda|mostra|traz|pega|abre)?\s*(?:o|a)?\s*(primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa])\s*[.!)]?$/);
+  return extenso ? porExtenso[extenso[1]] : null;
+}
+function escolhaPendente(nivel) {
+  const pendente = escolhasPendentes.get(nivel || "so_pai");
+  if (!pendente) return null;
+  if (Date.now() - pendente.quando > ESCOLHA_TTL_MS) {
+    escolhasPendentes.delete(nivel || "so_pai");
+    return null;
+  }
+  return pendente;
+}
+async function guardarEscolha(armario, nivel, resultado) {
+  const linhas = String(resultado.resposta || "")
+    .split(/\r?\n/);
+  const nomes = linhas
+    .map((l) => l.match(/^\s*(?:\d+[.)]|•)\s+(.+)$/))
+    .filter(Boolean).map((m) => m[1].trim()
+        .replace(/^[^\p{L}\p{N}]+/u, ""));
+  if (nomes.length < 2) return;
+  const docs = await armario.documentosPorNivel(
+    nivel || "so_pai");
+  const opcoes = nomes.map((nome) => {
+    const doc = docs.find((d) =>
+      (d.fonte || d.titulo) === nome || d.titulo === nome);
+    return doc
+      ? { id: doc.id, nome: doc.fonte || doc.titulo,
+          titulo: doc.titulo }
+      : null;
+  }).filter(Boolean);
+  if (opcoes.length >= 2) {
+    escolhasPendentes.set(nivel || "so_pai",
+      { opcoes, quando: Date.now() });
+    resultado.escolhas = opcoes.map((o) => o.nome);
+  }
+}
+async function opcoesDoHistorico(armario, nivel) {
+  try {
+    const trocas = await armario.historicoChat(
+      nivel || "so_pai");
+    for (let i = trocas.length - 1; i >= 0; i--) {
+      const resposta = String(trocas[i].resposta || "");
+      if (!/achei mais de um|qual deles/i.test(resposta))
+        continue;
+      const nomes = resposta.split(/\r?\n/)
+        .map((l) => l.match(/^\s*(?:\d+[.)]|•)\s+(.+)$/))
+        .filter(Boolean).map((m) => m[1].trim()
+        .replace(/^[^\p{L}\p{N}]+/u, ""));
+      if (nomes.length < 2) continue;
+      const docs = await armario.documentosPorNivel(
+        nivel || "so_pai");
+      const opcoes = nomes.map((nome) => {
+        const doc = docs.find((d) =>
+          (d.fonte || d.titulo) === nome ||
+          d.titulo === nome);
+        return doc
+          ? { id: doc.id, nome: doc.fonte || doc.titulo,
+              titulo: doc.titulo }
+          : null;
+      }).filter(Boolean);
+      if (opcoes.length >= 2) return opcoes;
+    }
+  } catch { /* historico nao derruba a escolha */ }
+  return null;
+}
+async function entregarEscolha(armario, pergunta, nivel) {
+  const numero = numeroEscolha(pergunta);
+  if (!numero) return null;
+  const pendente = escolhaPendente(nivel);
+  const opcoes = pendente ? pendente.opcoes
+    : await opcoesDoHistorico(armario, nivel);
+  if (!opcoes || !opcoes.length) return null;
+  const base = { cerebro_ligado: false,
+    origem_resposta: "arquivo_armario",
+    pedacos_usados: 0, etiquetado: true };
+  if (numero > opcoes.length)
+    return { ...base, documentos_usados: [],
+      origem_resposta: "escolha_invalida",
+      resposta: "Pai, achei " + opcoes.length +
+        " arquivos aqui no armário. Escolhe um " +
+        "número da lista:\n\n" +
+        etiquetadorRag.montarLista(
+          opcoes.map((o) => o.nome)) };
+  const escolhida = opcoes[numero - 1];
+  const texto = await textoInteiro(
+    armario, escolhida.id, nivel || "so_pai");
+  if (!texto)
+    return { ...base,
+      documentos_usados: [escolhida.titulo],
+      origem_resposta: "tabela_nao_achei",
+      resposta: "Pai, o " + escolhida.nome +
+        " tá aqui no armário, mas o conteúdo dele " +
+        "não veio pra montar agora, sem inventar " +
+        "que não tenho acesso. 💎" };
+  escolhasPendentes.delete(nivel || "so_pai");
+  return { ...base,
+    documentos_usados: [escolhida.titulo],
+    arquivo: { id: escolhida.id, nome: escolhida.nome },
+    escolha_numero: numero,
+    resposta: etiquetadorRag.montarArquivo(
+      escolhida.nome, texto) };
+}
+// Cerebro dizendo que nao tem acesso a arquivo que
+// esta no armario: mentira barrada no chat.
+function ehNegacaoAcessoArmario(resposta) {
+  const r = limpo(resposta);
+  return /(nao tenho acesso|sem acesso|nao consigo (acessar|abrir|ler|ver)|nao posso (acessar|abrir|ler)|nao tenho (esse|este|o) arquivo|arquivo nao (esta|ta) disponivel|nao consigo entregar (esse|este|o) arquivo)/.test(r);
+}
+const ehPedidoArquivoAntesEscolha =
+  module.exports.ehPedidoArquivo;
+const entregarArquivoAntesEscolha =
+  module.exports.entregarArquivo;
+module.exports = { ...module.exports,
+  ehPedidoArquivo: (pergunta) =>
+    ehPedidoArquivoAntesEscolha(pergunta) ||
+    (numeroEscolha(pergunta) !== null &&
+      [...escolhasPendentes.keys()]
+        .some((nivel) => escolhaPendente(nivel))),
+  entregarArquivo: async (armario, pergunta, nivel) => {
+    if (etiquetadorRag.ehReacao(pergunta)) return null;
+    const escolha = await entregarEscolha(
+      armario, pergunta, nivel || "so_pai");
+    if (escolha) return escolha;
+    const resultado = await entregarArquivoAntesEscolha(
+      armario, pergunta, nivel);
+    if (resultado &&
+        /^Achei mais de um/.test(resultado.resposta || ""))
+      await guardarEscolha(
+        armario, nivel || "so_pai", resultado);
+    return resultado;
+  },
+  numeroEscolha, entregarEscolha, ehNegacaoAcessoArmario,
+  limparEscolhasPendentes,
+};
+
+// Tabela empatada vira escolha numerada (print do
+// pai, 2026-12-31 13:54): mesma entrega de cima,
+// mas empate exato nao entrega arquivo errado no
+// chute -- lista numerada, pai responde o numero
+// e o escolhido vem montado na mesma resposta.
+// Redefinicao vence, padrao da casa.
+async function entregarTabelaLista(armario, pergunta, nivel) {
+  const docs = await armario.documentosPorNivel(nivel);
+  const p = limpo(pergunta);
+  const genericas = new Set(["manda", "mostra", "cade",
+    "quero", "entrega", "envia", "passa", "traz",
+    "devolve", "pega", "busca", "tabela", "lista",
+    "guia", "organizado", "organizada",
+    "exemplo", "assim", "pai", "sua",
+    "seu", "essa", "esse", "aqui", "chat", "toda",
+    "todo", "inteira", "inteiro", "com", "para", "pra"]);
+  const termos = p.split(/[^a-z0-9]+/)
+    .filter((t) => t.length > 2 && !genericas.has(t));
+  const notas = docs.map((d) => {
+    const nome = limpo(d.fonte || d.titulo);
+    const corpo = limpo([d.titulo, d.fonte,
+      ...(d.etiquetas || [])].join(" "))
+      .split(/[^a-z0-9]+/);
+    const batidos = termos
+      .filter((t) => corpo.includes(t)).length;
+    let nota = batidos * 10;
+    // Tabela/lista/guia no nome vale: e o que ele
+    // pediu, nao um trecho qualquer do assunto.
+    // Bonus so com assunto batendo: tabela de
+    // precos nao entrega tabela de emojis.
+    if (batidos && /(?:^|[^a-z])(tabela|lista|guia)(?:[^a-z]|$)/.test(nome))
+      nota += 5;
+    if (termos.length && termos
+        .every((t) => corpo.includes(t))) nota += 3;
+    return { d, nota };
+  }).filter((x) => x.nota > 0)
+    .sort((a, b) => b.nota - a.nota);
+  const base = { cerebro_ligado: false,
+    origem_resposta: "arquivo_armario",
+    pedacos_usados: 0, etiquetado: true };
+  if (!notas.length)
+    return { ...base, documentos_usados: [],
+      origem_resposta: "tabela_nao_achei",
+      resposta: "Pai, procurei no armário agora e " +
+        "não achei essa tabela/lista pra entregar, " +
+        "sem inventar. Se ela entrou com outro " +
+        "nome, me fala o nome que eu pego e " +
+        "entrego junto. 💎" };
+  // Empate exato entre parentes: nao entrega o
+  // primeiro no chute nem finge acesso. Lista
+  // numerada e o numero do pai entrega o escolhido
+  // (escolha pendente guardada no envoltorio).
+  const empatados = notas
+    .filter((x) => x.nota === notas[0].nota)
+    .map((x) => x.d);
+  if (empatados.length > 1)
+    return { ...base,
+      documentos_usados: empatados.map((d) => d.titulo),
+      resposta: "Achei mais de um, pai. Qual deles?\n\n" +
+        etiquetadorRag.montarLista(empatados.slice(0, 15)
+          .map((d) => d.fonte || d.titulo)) };
+  const doc = notas[0].d;
+  const texto = await textoInteiro(armario, doc.id, nivel);
+  if (!texto)
+    return { ...base, documentos_usados: [doc.titulo],
+      origem_resposta: "tabela_nao_achei",
+      resposta: "Pai, achei \"" + doc.titulo +
+        "\" no armário, mas o conteúdo dele não " +
+        "veio pra montar a tabela agora, sem " +
+        "inventar. 💎" };
+  const nome = doc.fonte || doc.titulo;
+  return { ...base, documentos_usados: [doc.titulo],
+    arquivo: { id: doc.id, nome },
+    resposta: etiquetadorRag.montarArquivo(nome, texto) };
+}
+

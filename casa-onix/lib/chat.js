@@ -3331,3 +3331,109 @@ module.exports = { ...module.exports,
       await whatsAntesPromessa(armario, pergunta,
         nivel, canal)),
 };
+
+// =================================================
+// Escolha por numero + nunca fingir sem acesso
+// (print do pai, 2026-12-31 13:54): achou 2
+// arquivos, perguntou qual, o pai respondeu "2" e
+// o cerebro fingiu que nao tinha acesso ao Guia
+// de Emojis e Significados.pdf do armario. Agora:
+// 1) numero sozinho confere a escolha pendente (ou
+//    a lista numerada do historico, se a casa
+//    reiniciou) ANTES do cerebro e entrega o
+//    escolhido montado na mesma resposta;
+// 2) cerebro negando acesso a arquivo do armario
+//    nao chega no pai: busca e entrega de verdade;
+//    nao achando entrega, a negacao tambem nao
+//    passa como se fosse verdade do armario.
+// So acrescentando: envolve os de cima.
+// =================================================
+async function registrarEntregaEscolha(
+    armario, pergunta, nivel, entrega) {
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: String(pergunta || "")
+        .replace(/^\[citando: "[^"]*"\]\s*/, ""),
+      resposta: entrega.resposta,
+      nivel: nivel || "so_pai",
+      origem: entrega.origem_resposta });
+    entrega.historico_guardado = registro.guardada;
+    entrega.historico_trocas = registro.total;
+  } catch { entrega.historico_guardado = false; }
+  return entrega;
+}
+async function tentarEscolhaNumero(armario, pergunta, nivel) {
+  const falaDele = String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (!rag.numeroEscolha ||
+      rag.numeroEscolha(falaDele) === null) return null;
+  let entrega = null;
+  try {
+    entrega = await rag.entregarEscolha(
+      armario, falaDele, nivel || "so_pai");
+  } catch { entrega = null; }
+  if (!entrega) return null;
+  return registrarEntregaEscolha(
+    armario, falaDele, nivel, entrega);
+}
+async function barrarNegacaoAcesso(
+    armario, pergunta, nivel, resultado) {
+  if (!resultado || resultado.erro ||
+      typeof resultado.resposta !== "string")
+    return resultado;
+  if (etiquetador.ehReacao(pergunta)) return resultado;
+  const gerado = resultado.cerebro_ligado === true ||
+    resultado.origem_resposta === "gemini_bibliotecaria";
+  if (!gerado || !rag.ehNegacaoAcessoArmario ||
+      !rag.ehNegacaoAcessoArmario(resultado.resposta))
+    return resultado;
+  const falaDele = String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  let entrega = null;
+  try {
+    entrega = await rag.entregarArquivo(
+      armario, falaDele, nivel || "so_pai");
+  } catch { entrega = null; }
+  if (entrega && entrega.resposta &&
+      entrega.origem_resposta !== "tabela_nao_achei")
+    return registrarEntregaEscolha(
+      armario, falaDele, nivel, entrega);
+  // Nao achou entrega: a negacao nao passa como
+  // verdade; honesto sem fingir falta de acesso.
+  resultado.resposta =
+    "Pai, vacilo meu falar que não tenho acesso — " +
+    "o que tá no armário eu alcanço. Procurei aqui " +
+    "e não achei esse arquivo pelo nome que tu " +
+    "falou, sem inventar. Me fala o nome do jeito " +
+    "que ele entrou que eu pego, monto e entrego " +
+    "junto. 💎";
+  resultado.cerebro_ligado = false;
+  resultado.origem_resposta = "negacao_acesso_barrada";
+  return resultado;
+}
+const chatAntesEscolha = module.exports.responderChat;
+const whatsAntesEscolha =
+  module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta, nivel,
+      historico, foto, anexo) => {
+    if (!foto && !anexo) {
+      const escolha = await tentarEscolhaNumero(
+        armario, pergunta, nivel);
+      if (escolha) return escolha;
+    }
+    const r = await chatAntesEscolha(armario, pergunta,
+      nivel, historico, foto, anexo);
+    return foto || anexo ? r
+      : barrarNegacaoAcesso(armario, pergunta, nivel, r);
+  },
+  responderWhatsAppRapido: async (
+      armario, pergunta, nivel, canal) => {
+    const escolha = await tentarEscolhaNumero(
+      armario, pergunta, nivel);
+    if (escolha) return escolha;
+    return barrarNegacaoAcesso(armario, pergunta, nivel,
+      await whatsAntesEscolha(armario, pergunta,
+        nivel, canal));
+  },
+};

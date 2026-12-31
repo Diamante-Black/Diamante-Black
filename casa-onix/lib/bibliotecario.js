@@ -1477,3 +1477,274 @@ trechoDaPagina = function trechoDaPaginaInteira(texto, pedido) {
   return limpoTexto;
 };
 module.exports = { ...module.exports, trechoDaPagina };
+
+// =================================================
+// Pagina e trecho DIRETO, sem varrer a biblioteca
+// (item 3 do plano, escolha do pai, 2026-12-31):
+// antes, pedir a pagina 5 lia TODOS os pedacos de
+// TODOS os livros pra montar o mapa por documento;
+// com 50 livros isso pesa tempo e memoria. Agora:
+// - pagina marcada: consulta direta documento+pagina
+//   pelo indice, so volta o texto daquela pagina;
+// - "qualquer livro pagina 5": o Mongo diz quais
+//   documentos tem a pagina, sem trazer texto;
+// - livro antigo sem marca: recupera so os pedacos
+//   DAQUELE livro e guarda as paginas em cache
+//   pequeno (3 livros), sem reler a cada pedido;
+// - trecho de livro: inicio/fim/resumo pegam so as
+//   pontas pelo indice de ordem; tema/trecho usa o
+//   indice de texto dentro daquele documento.
+// Mesmas respostas e honestidade de antes. Armario
+// sem os metodos novos (teste antigo): caminho de
+// cima continua valendo. So acrescentando.
+// =================================================
+const responderPaginaVarrendo = module.exports.responderPagina;
+const buscarTrechosVarrendo = buscarTrechosLivro;
+const cachePaginasRecuperadas = new Map();
+async function paginasRecuperadasDireto(armario, doc) {
+  const chave = doc.id + "|" + (doc.quantidade_pedacos || 0) +
+    "|" + (doc.total_caracteres || 0);
+  if (cachePaginasRecuperadas.has(chave))
+    return cachePaginasRecuperadas.get(chave);
+  const pedacos = await armario.pedacosDoDocumento(doc.id);
+  const inteiro = pedacos.map((p) => p.texto || "").join("");
+  const segmentos = inteiro.split(/\n\n+/).filter((s) => s.trim());
+  const paginas = segmentos.length >= 10 ? segmentos : [];
+  // Cache pequeno: no maximo 3 livros recuperados.
+  if (cachePaginasRecuperadas.size >= 3)
+    cachePaginasRecuperadas.delete(
+      cachePaginasRecuperadas.keys().next().value);
+  cachePaginasRecuperadas.set(chave, paginas);
+  return paginas;
+}
+async function responderPaginaDireto(armario, pergunta,
+    nivel = "so_pai") {
+  const pedido = paginaPedida(pergunta);
+  if (!pedido) return null;
+  if (typeof armario.pedacosDaPagina !== "function" ||
+      typeof armario.resumoPaginasDocumento !== "function" ||
+      typeof armario.documentosComPagina !== "function")
+    return responderPaginaVarrendo(armario, pergunta, nivel);
+  const docs = await armario.documentosPorNivel(nivel);
+  const inv = await inventarioConjunto(docs, nivel);
+  let livro = identificarLivro(pergunta, inv.livros);
+  const docDe = (l) => l ? docs.find((d) =>
+    chaveTitulo(nomeBonito(d.titulo)) === l.chave) : null;
+  let doc = docDe(livro);
+  if (!livro) {
+    const locais = inv.livros
+      .map((l) => ({ l, d: docDe(l) })).filter((x) => x.d);
+    const comPagina = new Set(
+      await armario.documentosComPagina(pedido.pagina));
+    const escolhido = locais.find(({ d }) =>
+      comPagina.has(d.id)) || locais[0];
+    if (escolhido) { livro = escolhido.l; doc = escolhido.d; }
+  }
+  const base = {
+    pedacos_usados: 0,
+    documentos_usados: livro ? [livro.nome] : [],
+    origem_resposta: "pagina_bibliotecario",
+    livro_pedido: livro ? livro.nome : null,
+    pagina_pedida: pedido.pagina,
+    cerebro_ligado: false, pesquisa: null,
+  };
+  if (!livro || !doc) {
+    const soCasa = livro && livro.origens.includes("Casa");
+    return { ...base, resposta: soCasa
+      ? "Pai, " + livro.nome + " tá no armário da " +
+        "Turquesa, não aqui no meu — sem fingir página " +
+        "daqui. Coloca ele aqui também ou pergunta lá."
+      : "Não achei esse livro nos armários, pai, sem " +
+        "inventar página. Me fala o nome do livro que " +
+        "eu procuro de novo." };
+  }
+  const resumo = await armario.resumoPaginasDocumento(doc.id);
+  if (!resumo.marcados) {
+    // Livro antigo sem marca: recupera do guardado,
+    // so os pedacos dele, sem reenvio e sem fingir.
+    const paginas = await paginasRecuperadasDireto(armario, doc);
+    if (!paginas.length)
+      return { ...base,
+        total_paginas: doc.total_paginas || null,
+        resposta: "Pai, " + livro.nome + " entrou antes " +
+          "da marca de página, então não sei a página " +
+          pedido.pagina + " exata e não vou fingir. " +
+          "Reenvia o PDF dele pela aba Arquivo que eu " +
+          "marco as páginas e aí mando a página certa." };
+    const totalPaginas = paginas.length;
+    if (typeof armario.atualizarDocumento === "function" &&
+        doc.total_paginas !== totalPaginas)
+      await armario.atualizarDocumento(doc.id, {
+        total_paginas: totalPaginas,
+        paginas_recuperadas: true,
+      }).catch(() => {});
+    if (pedido.pagina > totalPaginas)
+      return { ...base, total_paginas: totalPaginas,
+        resposta: "Pai, " + livro.nome + " tem " +
+          totalPaginas + " páginas no que tá guardado " +
+          "aqui — página " + pedido.pagina + " não " +
+          "existe nele. Pede uma até " + totalPaginas +
+          " que eu mando." };
+    return { ...base, pedacos_usados: 1,
+      total_paginas: totalPaginas, pagina_recuperada: true,
+      resposta: "📚 " + livro.nome + " — página " +
+        pedido.pagina + " de " + totalPaginas + ", pai:\n\n" +
+        trechoDaPagina(paginas[pedido.pagina - 1], pedido) };
+  }
+  const totalPaginas = doc.total_paginas || resumo.maiorPagina;
+  if (totalPaginas && pedido.pagina > totalPaginas)
+    return { ...base, total_paginas: totalPaginas,
+      resposta: "Pai, " + livro.nome + " tem " +
+        totalPaginas + " páginas no que tá guardado " +
+        "aqui — página " + pedido.pagina + " não " +
+        "existe nele. Pede uma até " + totalPaginas +
+        " que eu mando." };
+  const daPagina = await armario.pedacosDaPagina(
+    doc.id, pedido.pagina);
+  if (!daPagina.length)
+    return { ...base, total_paginas: totalPaginas,
+      resposta: "Pai, a página " + pedido.pagina + " de " +
+        livro.nome + " tá guardada sem texto (página " +
+        "de imagem), sem inventar trecho." };
+  return { ...base, pedacos_usados: daPagina.length,
+    total_paginas: totalPaginas,
+    resposta: "📚 " + livro.nome + " — página " +
+      pedido.pagina + (totalPaginas
+        ? " de " + totalPaginas : "") + ", pai:\n\n" +
+      trechoDaPagina(
+        daPagina.map((p) => p.texto).join(" "), pedido) };
+}
+function pontuarCandidatos(candidatos, termos) {
+  return candidatos.map((pedaco) => {
+    const textoLimpo = limpo(pedaco.texto);
+    let pontos = 0, distintos = 0;
+    for (const termo of termos) {
+      const vezes = contarOcorrencias(textoLimpo, termo);
+      if (vezes) { distintos += 1; pontos += vezes; }
+    }
+    return { titulo: pedaco.titulo, texto: pedaco.texto,
+      ordem: pedaco.ordem, nivel: pedaco.nivel,
+      pontos, distintos };
+  });
+}
+async function buscarTrechosDireto(armario, pergunta,
+    nivel = "so_pai", limite = 6) {
+  if (typeof armario.pedacosDoDocumento !== "function" ||
+      typeof armario.documentosPorNivel !== "function")
+    return buscarTrechosVarrendo(
+      armario, pergunta, nivel, limite);
+  const docs = await armario.documentosPorNivel(nivel);
+  const inv = await inventarioConjunto(docs, nivel);
+  const livro = identificarLivro(pergunta, inv.livros);
+  const intencao = intencaoConteudo(pergunta);
+  if (!livro) {
+    // Sem livro nomeado: indice de texto no armario
+    // inteiro entrega so os candidatos (buscarInteiro
+    // ja faz isso), sem varrer livro por livro.
+    const conhecido = (() => {
+      const p = limpo(pergunta);
+      return [
+        ["pequeno principe", "O Pequeno Príncipe"],
+        ["crime e castigo", "Crime e Castigo"],
+        ["dom quixote", "Dom Quixote"],
+        ["sonho de uma noite", "Sonho de Uma Noite de Verão"],
+        ["orgulho e preconceito", "Orgulho e Preconceito"],
+        ["dracula", "Drácula"], ["odisseia", "Odisseia"],
+      ].find(([trecho]) => p.includes(trecho)) ||
+        PERSONAGENS_CONHECIDOS
+          .filter(([personagem]) => p.includes(personagem))
+          .map(([, trecho]) => [trecho, nomeBonito(trecho)])[0];
+    })();
+    if (conhecido)
+      return { livro: conhecido[1], origens: [], intencao,
+        trechos: [], total_pedacos_livro: 0,
+        casaRespondeu: inv.casaRespondeu };
+    const achados = typeof armario.buscarInteiro === "function"
+      ? (await armario.buscarInteiro(pergunta, nivel, limite)
+          .catch(() => ({ achados: [] }))).achados || []
+      : [];
+    return { livro: null, origens: [], intencao,
+      trechos: achados.slice(0, limite).map((a) => ({
+        titulo: a.titulo,
+        trecho: String(a.trecho || "").slice(0, 2000),
+        ordem: a.ordem, nivel: a.nivel })),
+      total_pedacos_livro: 0, casaRespondeu: inv.casaRespondeu };
+  }
+  const docLocal = docs.find((d) =>
+    chaveTitulo(nomeBonito(d.titulo)) === livro.chave);
+  if (!docLocal)
+    return { livro: livro.nome, origens: livro.origens,
+      intencao, trechos: [], total_pedacos_livro: 0,
+      casaRespondeu: inv.casaRespondeu };
+  const total = typeof armario.contarPedacosDocumento ===
+      "function"
+    ? await armario.contarPedacosDocumento(docLocal.id)
+    : (docLocal.quantidade_pedacos || 0);
+  const termos = [...new Set(palavrasConteudo(pergunta))]
+    .filter((t) => !PARADAS_CONTEUDO.has(t))
+    .filter((t) => !palavrasConteudo(livro.nome).includes(t));
+  let escolhidos = [];
+  if (total && intencao === "inicio") {
+    escolhidos = pontuarCandidatos(
+      await armario.pedacosDoDocumento(docLocal.id,
+        { limite }), termos);
+  } else if (total && intencao === "fim") {
+    escolhidos = pontuarCandidatos(
+      await armario.pedacosDoDocumento(docLocal.id,
+        { limite, direcao: -1 }), termos)
+      .sort((a, b) => a.ordem - b.ordem);
+  } else if (total && intencao === "resumo") {
+    const meio = Math.max(0, Math.floor(total / 2) - 1);
+    const [comeco, meioPedacos, fim] = await Promise.all([
+      armario.pedacosDoDocumento(docLocal.id, { limite: 2 }),
+      armario.pedacosDoDocumento(docLocal.id,
+        { limite: 2, pular: meio }),
+      armario.pedacosDoDocumento(docLocal.id,
+        { limite: 2, direcao: -1 }),
+    ]);
+    escolhidos = pontuarCandidatos(
+      [...comeco, ...meioPedacos,
+        ...fim.sort((a, b) => a.ordem - b.ordem)], termos);
+  } else if (total) {
+    // Tema/trecho: indice de texto dentro do livro.
+    let candidatos = typeof armario.candidatosTexto ===
+        "function" && termos.length
+      ? await armario.candidatosTexto(termos, nivel,
+          { documentoId: docLocal.id, limite: 200 })
+      : null;
+    if (!candidatos || !candidatos.length)
+      candidatos = await armario.pedacosDoDocumento(docLocal.id);
+    const pontuados = pontuarCandidatos(candidatos, termos);
+    const uteis = pontuados.filter((c) =>
+      !/(sinopse de|infolivros|projeto aldus|info livros)/i
+        .test(c.texto.slice(0, 400)));
+    const base = uteis.length > limite ? uteis : pontuados;
+    escolhidos = base.filter((c) => c.pontos > 0)
+      .sort((a, b) => b.distintos - a.distintos ||
+        b.pontos - a.pontos || a.ordem - b.ordem)
+      .slice(0, limite);
+    if (!escolhidos.length)
+      escolhidos = pontuarCandidatos(
+        await armario.pedacosDoDocumento(docLocal.id,
+          { limite }), termos);
+    escolhidos.sort((a, b) => a.ordem - b.ordem);
+  }
+  const vistos = new Set();
+  const trechos = escolhidos.filter((c) => {
+    const chave = c.titulo + "|" + c.ordem;
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  }).slice(0, limite).map((c) => ({
+    titulo: c.titulo,
+    trecho: String(c.texto || "").slice(0, 2000),
+    ordem: c.ordem, nivel: c.nivel,
+  }));
+  return { livro: livro.nome, origens: livro.origens,
+    intencao, trechos, total_pedacos_livro: total,
+    casaRespondeu: inv.casaRespondeu };
+}
+module.exports = { ...module.exports,
+  responderPagina: responderPaginaDireto,
+  buscarTrechosLivro: buscarTrechosDireto,
+  paginasRecuperadasDireto };

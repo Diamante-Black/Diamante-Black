@@ -830,3 +830,288 @@ function limpoTexto(texto) {
   return String(texto || "").toLowerCase().normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 }
+
+// =================================================
+// Busca rapida pra armario grande (item 3 do plano,
+// escolha do pai, 2026-12-31): com 50 livros a busca
+// nao pode ler a biblioteca inteira a cada pergunta
+// nem pesar nos 512 MB do Render gratis.
+// 1) indices no Mongo criados ao ligar (uma vez; ja
+//    existindo, o Mongo so confirma, nao recria);
+// 2) pagina e pedaco de UM livro vao direto pelo
+//    indice (documento_id + pagina/ordem), sem varrer
+//    os outros livros;
+// 3) busca por palavra usa indice de texto do Mongo:
+//    ele entrega so os candidatos, a pontuacao exata
+//    continua a mesma de antes aqui no Node;
+// 4) marcador usa collStats (metadado), sem somar
+//    $bsonSize documento por documento.
+// So acrescentando: o que ja existia fica, estas
+// versoes vencem. Indice que falhar nao derruba a
+// casa: busca cai pro caminho antigo, honesto.
+// =================================================
+const INDICES_ARMARIO = [
+  ["pedacos", { documento_id: 1, ordem: 1 }],
+  ["pedacos", { documento_id: 1, pagina: 1, ordem: 1 }],
+  ["pedacos", { vetor: 1, _id: -1 }],
+  ["pedacos", { nivel: 1, documento_id: 1, ordem: 1 }],
+  ["pedacos", { titulo: "text", texto: "text" },
+    { default_language: "portuguese",
+      weights: { titulo: 5, texto: 1 },
+      name: "busca_texto_pedacos" }],
+  ["documentos", { id: 1 }],
+  ["documentos", { impressao_digital: 1 }],
+  ["documentos", { nivel: 1 }],
+  ["imagens", { id: 1 }],
+  ["imagens", { impressao_digital: 1 }],
+  ["imagens", { nivel: 1 }],
+  ["videos", { id: 1 }],
+  ["videos", { impressao_digital: 1 }],
+  ["videos", { nivel: 1 }],
+  ["regras", { nivel: 1, _id: -1 }],
+  ["conversas_chat", { nivel: 1, _id: -1 }],
+  ["gemini_uso", { dia: 1 }],
+];
+Armario.prototype.garantirIndices = async function () {
+  if (!this.db) return { indices: 0, modo: this.modo };
+  if (this._indicesPromessa) return this._indicesPromessa;
+  this._indicesPromessa = (async () => {
+    let prontos = 0;
+    const falhas = [];
+    for (const [colecao, chave, opcoes] of INDICES_ARMARIO) {
+      try {
+        await this.col(colecao).createIndex(chave, opcoes || {});
+        prontos++;
+      } catch (erro) {
+        // Um indice falhar (ex.: texto ainda construindo)
+        // nao pode derrubar a casa nem os outros indices.
+        falhas.push(colecao + ": " + erro.message);
+      }
+    }
+    this._indicesProntos = { prontos, falhas };
+    if (falhas.length)
+      console.log("indices do armario, falhas:", falhas.join(" | "));
+    return this._indicesProntos;
+  })();
+  return this._indicesPromessa;
+};
+// Ligar de verdade ja deixa os indices prontos, sem
+// travar a subida se o Mongo demorar: teto de espera
+// e a criacao continua em segundo plano.
+const ligarSemIndices = Armario.prototype.ligar;
+Armario.prototype.ligar = async function () {
+  const modo = await ligarSemIndices.call(this);
+  if (this.db) {
+    const teto = Number(process.env.INDICES_TETO_MS) || 15000;
+    await Promise.race([
+      this.garantirIndices().catch(() => {}),
+      new Promise((r) => setTimeout(r, teto)),
+    ]);
+  }
+  return modo;
+};
+function niveisAte(teto) {
+  return Object.keys(NIVEIS).filter((n) => NIVEIS[n] <= teto);
+}
+// Pedacos de UM documento, direto pelo indice.
+Armario.prototype.pedacosDoDocumento = async function (
+    documentoId, opcoes = {}) {
+  const limite = opcoes.limite || 0;
+  if (this.db) {
+    let cursor = this.col("pedacos")
+      .find({ documento_id: documentoId })
+      .project(opcoes.projecao || {
+        documento_id: 1, titulo: 1, texto: 1,
+        nivel: 1, ordem: 1, pagina: 1 })
+      .sort({ ordem: opcoes.direcao === -1 ? -1 : 1 });
+    if (opcoes.pular) cursor = cursor.skip(opcoes.pular);
+    if (limite) cursor = cursor.limit(limite);
+    return cursor.batchSize(200).toArray();
+  }
+  let lista = this.pedacos
+    .filter((p) => p.documento_id === documentoId)
+    .sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+  if (opcoes.direcao === -1) lista = lista.reverse();
+  if (opcoes.pular) lista = lista.slice(opcoes.pular);
+  return limite ? lista.slice(0, limite) : lista;
+};
+// Pagina direta: so os pedacos daquela pagina daquele
+// livro, pelo indice documento_id + pagina + ordem.
+Armario.prototype.pedacosDaPagina = async function (
+    documentoId, pagina) {
+  if (this.db)
+    return this.col("pedacos")
+      .find({ documento_id: documentoId, pagina })
+      .project({ documento_id: 1, titulo: 1, texto: 1,
+        nivel: 1, ordem: 1, pagina: 1 })
+      .sort({ ordem: 1 }).batchSize(50).toArray();
+  return this.pedacos
+    .filter((p) => p.documento_id === documentoId &&
+      p.pagina === pagina)
+    .sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+};
+// Resumo das paginas marcadas de um livro sem trazer
+// texto nenhum: quantos pedacos marcados e maior pagina.
+Armario.prototype.resumoPaginasDocumento = async function (
+    documentoId) {
+  if (this.db) {
+    const [r] = await this.col("pedacos").aggregate([
+      { $match: { documento_id: documentoId,
+          pagina: { $type: "number" } } },
+      { $group: { _id: null, marcados: { $sum: 1 },
+          maior: { $max: "$pagina" } } },
+    ]).toArray();
+    return { marcados: r ? r.marcados : 0,
+      maiorPagina: r ? r.maior : null };
+  }
+  const marcados = this.pedacos.filter((p) =>
+    p.documento_id === documentoId && p.pagina);
+  return { marcados: marcados.length,
+    maiorPagina: marcados.length
+      ? Math.max(...marcados.map((p) => p.pagina)) : null };
+};
+// Quais documentos tem aquela pagina marcada (pra
+// "pagina 5 de qualquer livro"), sem trazer texto.
+Armario.prototype.documentosComPagina = async function (pagina) {
+  if (this.db) {
+    const linhas = await this.col("pedacos").aggregate([
+      { $match: { pagina } },
+      { $group: { _id: "$documento_id" } },
+      { $limit: 100 },
+    ]).toArray();
+    return linhas.map((l) => l._id);
+  }
+  return [...new Set(this.pedacos
+    .filter((p) => p.pagina === pagina)
+    .map((p) => p.documento_id))];
+};
+// Candidatos por palavra pelo indice de texto do
+// Mongo. Devolve null se o indice ainda nao existe
+// (quem chamou cai pro caminho antigo, sem fingir).
+Armario.prototype.candidatosTexto = async function (
+    termos, nivelQuemPergunta, opcoes = {}) {
+  if (!this.db || !termos.length) return null;
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const filtro = {
+    $text: { $search: termos.join(" ") },
+    nivel: { $in: niveisAte(teto) },
+  };
+  if (opcoes.documentoId) filtro.documento_id = opcoes.documentoId;
+  try {
+    return await this.col("pedacos").find(filtro)
+      .project({ documento_id: 1, titulo: 1, texto: 1,
+        nivel: 1, ordem: 1, pagina: 1,
+        pontuacao_texto: { $meta: "textScore" } })
+      .sort({ pontuacao_texto: { $meta: "textScore" } })
+      .limit(opcoes.limite || 500).batchSize(200).toArray();
+  } catch { return null; }
+};
+// Busca inteira rapida: indice de texto entrega os
+// candidatos, pontuacao exata igual a de antes.
+// Sem indice (ainda construindo) ou sem candidato,
+// caminho antigo em lotes continua valendo.
+const buscarInteiroVarrendo = Armario.prototype.buscarInteiro;
+Armario.prototype.buscarInteiro = async function (
+    pergunta, nivelQuemPergunta = "so_pai", limite = 6) {
+  if (!this.db)
+    return buscarInteiroVarrendo.call(
+      this, pergunta, nivelQuemPergunta, limite);
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const termos = palavras(pergunta).filter((p) => ![
+    "quem", "qual", "quais", "onde", "quando", "como", "sobre",
+    "livro", "livros", "documento", "documentos", "voce", "tem",
+  ].includes(p));
+  if (!termos.length) return { achados: [], regras: [] };
+  const candidatos = await this.candidatosTexto(
+    termos, nivelQuemPergunta, { limite: 500 });
+  if (!candidatos || !candidatos.length)
+    return buscarInteiroVarrendo.call(
+      this, pergunta, nivelQuemPergunta, limite);
+  const achados = candidatos
+    .filter((p) => (NIVEIS[p.nivel] ?? 2) <= teto)
+    .map((p) => {
+      const corpo = palavras(p.titulo + " " + p.texto);
+      const pontos = termos.filter((t) => corpo.includes(t)).length;
+      return { titulo: p.titulo, trecho: p.texto.slice(0, 1200),
+        nivel: p.nivel, casa_origem: "onix", ordem: p.ordem,
+        pontos };
+    })
+    .filter((p) => p.pontos > 0)
+    .sort((a, b) => b.pontos - a.pontos || a.ordem - b.ordem)
+    .slice(0, Math.min(limite, 10));
+  if (!achados.length)
+    return buscarInteiroVarrendo.call(
+      this, pergunta, nivelQuemPergunta, limite);
+  let regras = await this.col("regras")
+    .find({ nivel: { $in: niveisAte(teto) } })
+    .sort({ _id: -1 }).limit(50).toArray();
+  regras = regras.map((r) => ({
+    errado: r.errado, certo: r.certo, nivel: r.nivel }));
+  return { achados, regras };
+};
+// Documentos por nivel direto na consulta, so ficha.
+const documentosPorNivelVarrendo =
+  Armario.prototype.documentosPorNivel;
+Armario.prototype.documentosPorNivel = async function (
+    nivelQuemPergunta = "so_pai") {
+  if (!this.db)
+    return documentosPorNivelVarrendo.call(
+      this, nivelQuemPergunta);
+  const teto = NIVEIS[nivelQuemPergunta] ?? 0;
+  const docs = await this.col("documentos")
+    .find({ nivel: { $in: niveisAte(teto) } })
+    .project({ _id: 0, id: 1, titulo: 1, fonte: 1, nivel: 1,
+      etiquetas: 1, casa_origem: 1, data_entrada: 1,
+      quantidade_pedacos: 1, total_caracteres: 1,
+      total_paginas: 1, paginas_marcadas: 1,
+      impressao_digital: 1, estado: 1, versao: 1 })
+    .batchSize(100).toArray();
+  return docs.map(ficha);
+};
+// Marcador rapido: collStats le metadado da colecao,
+// sem somar tamanho documento por documento. Mesmo
+// formato de antes; se o Atlas recusar, caminho
+// antigo continua valendo.
+const usoBancoSomando = Armario.prototype.usoBanco;
+Armario.prototype.usoBanco = async function (incluirUltimos) {
+  if (!this.db) return usoBancoSomando.call(this, incluirUltimos);
+  try {
+    const limite = (Number(process.env.MONGODB_LIMITE_MB) || 512) *
+      1024 * 1024;
+    const semana = new Date(Date.now() - 7 * 86400000)
+      .toISOString();
+    const itens = [];
+    let ultimos = [];
+    for (const [nome, , campoData] of COLECOES_MARCADOR) {
+      const stats = await this.db.command({ collStats: nome });
+      const item = { nome, quantidade: stats.count || 0,
+        bytes: stats.size || 0, na_semana: null };
+      if (campoData) {
+        item.na_semana = await this.col(nome)
+          .countDocuments({ [campoData]: { $gte: semana } });
+        if (incluirUltimos && nome !== "conversas_chat" &&
+            nome !== "regras") {
+          const recentes = await this.col(nome).find({})
+            .project({ _id: 0, titulo: 1, data_entrada: 1 })
+            .sort({ _id: -1 }).limit(10).toArray();
+          ultimos.push(...recentes.map((d) => ({
+            tipo: nome, titulo: d.titulo,
+            data: d.data_entrada })));
+        }
+      }
+      itens.push(item);
+    }
+    const s = await this.db.command({ dbStats: 1 });
+    const usado = s.dataSize + s.indexSize;
+    const saida = { modo: this.modo, usado, limite,
+      porcento: Math.round(usado / limite * 1000) / 10, itens,
+      livros: await this.contarLivrosMarcador() };
+    if (incluirUltimos) saida.ultimos = ultimos
+      .sort((a, b) => String(b.data).localeCompare(String(a.data)))
+      .slice(0, 10);
+    return saida;
+  } catch {
+    return usoBancoSomando.call(this, incluirUltimos);
+  }
+};
+module.exports = { ...module.exports, INDICES_ARMARIO };
