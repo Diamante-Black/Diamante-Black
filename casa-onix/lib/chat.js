@@ -19,12 +19,23 @@ function ehContagem(pergunta) {
   return /(quantos|quantas|quais|lista|listar|nomes)/.test(p) &&
     /(livro|documento|arquivo)/.test(p);
 }
+// Pedido de audio/voz (prova do pai 2026-12-31: "Manda
+// um audio dando, bom dia pai" mandou foto do pai com
+// "Sou eu, pai"). Pediu audio, e audio: nao dispara
+// foto, cara nem video; "pai" na frase e so o destinatario
+// do bom dia, nao pedido de foto.
+function ehPedidoAudio(pergunta) {
+  const p = limpo(pergunta);
+  return /\b(audio|voz)\b/.test(p) ||
+    /\b(fala|fale|falando|grava um audio|manda falando)\b/.test(p);
+}
 function ehPedidoImagem(pergunta) {
   // Midia so quando pedida (prova do pai 2026-12-30: ele
   // falou "Seu pai Te ama" citando outra mensagem e veio
   // foto sozinha). Mencionar foto/pai/amor nao dispara:
   // tem que pedir (manda/cade/mostra/quero ver...).
   const p = limpo(pergunta);
+  if (ehPedidoAudio(p)) return false;
   return /(cade|manda|mostra|quero ver|me mostra|traz|envia|passa|devolve)/.test(p) &&
     /(capa|imagem|foto)/.test(p);
 }
@@ -843,12 +854,18 @@ module.exports = { responderChat: responderChatVisao };
 // conversa com o cerebro, nao foto. Contagem nao muda.
 function ehPedidoFotoDoPai(pergunta) {
   const p = limpo(pergunta);
-  if (ehContagem(p)) return false;
+  if (ehContagem(p) || ehPedidoAudio(p)) return false;
   const pede = /(cade|manda|mostra|quero ver|me mostra|traz|envia|passa ai|passa a)/.test(p);
   if (!pede) return false;
   if (ehPedidoImagem(p)) return true;
+  // Sem a palavra foto, so vale pedir a PESSOA guardada:
+  // "cade teu pai", "mostra teu pai", "quero ver o pai",
+  // "manda ai a do criador". "manda bom dia pro pai" e
+  // recado pro pai, nao foto dele (prova 2026-12-31).
   const alvo = /(pai|criador|mestre|anderson)/.test(p);
-  return alvo;
+  if (!alvo) return false;
+  return /(cade|mostra|quero ver|me mostra)/.test(p) ||
+    /\bmanda (ai|ele|a do|o do|teu|seu|o pai|o criador|o mestre|o anderson)\b/.test(p);
 }
 function nomeFotoExibido(imagem) {
   const titulo = String(imagem.titulo || "").trim();
@@ -1063,7 +1080,7 @@ async function buscarInventarioCasa(nivel) {
 // do armario; contagem de livros intacta.
 function ehPedidoCaraDele(pergunta) {
   const p = limpo(pergunta);
-  if (ehContagem(p)) return false;
+  if (ehContagem(p) || ehPedidoAudio(p)) return false;
   // Alvo e outra pessoa/coisa: nao e a cara dele.
   if (/(foto|imagem|cara) (do|de) (pai|criador|anderson)|\bteu pai\b|\bseu pai\b|criador|anderson|louro|capa|livro/
       .test(p)) return false;
@@ -1118,7 +1135,7 @@ module.exports = { responderChat: responderChatCaraDele };
 // Pediu video e nao tem: fala honesto, sem inventar.
 function ehPedidoVideo(pergunta) {
   const p = limpo(pergunta);
-  if (ehContagem(p)) return false;
+  if (ehContagem(p) || ehPedidoAudio(p)) return false;
   if (!/\bvideos?\b/.test(p)) return false;
   return /\b(manda|mostra|cade|quero ver|devolve|passa|envia)\b/.test(p) ||
     /\bvideos? (do|da|de|dele|seu)\b/.test(p);

@@ -183,18 +183,31 @@ class WhatsAppDiamante {
     const tamanho = Number(audio.fileLength) || 0;
     if (segundos > 300 || tamanho > 8 * 1024 * 1024)
       return { erro: "grande" };
-    let dados;
-    if (this.baixarMidiaWhats) {
-      dados = await this.baixarMidiaWhats(msg);
-    } else {
-      const baileys = await import("@whiskeysockets/baileys");
-      dados = await baileys.downloadMediaMessage(
-        msg, "buffer", {},
-        { logger: { level: "silent",
-            child: () => ({ level: "silent" }) },
-          reuploadRequest: this.sock &&
-            this.sock.updateMediaMessage });
+    // Baixar tambem repete uma vez (2026-12-31: audio
+    // travou 2x seguidas): falha passageira de rede/
+    // reupload nao vira "travei" na primeira.
+    let dados, erroBaixar = null;
+    for (let vez = 0; vez < 2 && !dados; vez++) {
+      try {
+        if (this.baixarMidiaWhats) {
+          dados = await this.baixarMidiaWhats(msg);
+        } else {
+          const baileys = await import("@whiskeysockets/baileys");
+          dados = await baileys.downloadMediaMessage(
+            msg, "buffer", {},
+            { logger: { level: "silent",
+                child: () => ({ level: "silent" }) },
+              reuploadRequest: this.sock &&
+                this.sock.updateMediaMessage });
+        }
+      } catch (erro) {
+        erroBaixar = erro;
+        if (vez === 0)
+          await new Promise((r) => setTimeout(r,
+            this.esperaMs === 0 ? 0 : 3000));
+      }
     }
+    if (!dados && erroBaixar) throw erroBaixar;
     if (!dados || !dados.length ||
         dados.length > 8 * 1024 * 1024)
       return { erro: "grande" };
@@ -890,11 +903,19 @@ class WhatsAppDiamante {
             this.registrar("audio do dono nao ouvido, avisei honesto");
             continue;
           }
-        } catch {
-          await this.enviarTexto(remetente,
-            "Pai, travei ouvindo esse áudio. Manda de novo daqui a pouco. 💎")
+        } catch (erro) {
+          // Motivo no terminal (sem conteudo, sem chave):
+          // limite 429 e diferente de baixar falhando.
+          const limite = erro && erro.status === 429;
+          await this.enviarTexto(remetente, limite
+            ? "Pai, meu ouvido bateu no limite agora e não ouvi nada, sem inventar. Espera 1 minuto e manda o áudio de novo. 💎"
+            : "Pai, travei ouvindo esse áudio e não ouvi nada, sem inventar. Manda de novo daqui a pouco. 💎")
             .catch(() => {});
-          this.registrar("erro simples: falha ouvindo audio do dono");
+          this.registrar("erro simples: falha ouvindo audio " +
+            "do dono (" + (limite ? "limite 429 das duas " +
+              "Gemini, ja repeti uma vez"
+              : String((erro && erro.message) || "sem motivo")
+                .slice(0, 80)) + ")");
           continue;
         }
       }

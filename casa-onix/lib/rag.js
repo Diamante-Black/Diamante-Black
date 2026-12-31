@@ -81,9 +81,9 @@ function textoDe(dados) {
   const partes = dados?.candidates?.[0]?.content?.parts || [];
   return partes.map((p) => p.text || "").join("").trim();
 }
-async function gerar(partes, tetoMs) {
+async function gerar(partes, tetoMs, opcoes) {
   return textoDe(await gemini(modeloTexto(), "generateContent",
-    { contents: [{ parts: partes }] }, tetoMs));
+    { contents: [{ parts: partes }] }, tetoMs, opcoes));
 }
 
 // ---------- vetores ----------
@@ -409,7 +409,35 @@ async function usoDeHoje(armario) {
 // Redefinicao vence: mesma chamada de antes, agora
 // contando cada tentativa por chave e guardando o
 // codigo/modelo do ultimo resultado de cada uma.
-async function gemini(modelo, acao, corpo, tetoMs = 60000) {
+// Conserto 2026-12-31 (audio travou ouvindo 2x seguidas
+// depois de funcionar): limite 429/5xx/rede nas duas
+// chaves era desistencia na hora. Quem pede tentativas
+// (ouvir/transcrever audio) ganha UMA segunda rodada
+// nas duas chaves, depois de espera curta honesta.
+// Varredura nao pede: pausa dela continua a dela.
+async function gemini(modelo, acao, corpo, tetoMs = 60000,
+    opcoes = {}) {
+  const tentativas = Math.max(1, opcoes.tentativas || 1);
+  let ultimo = new Error("sem chave GEMINI no Render");
+  for (let rodada = 0; rodada < tentativas; rodada++) {
+    if (rodada > 0) {
+      const espera = opcoes.esperaMs ??
+        (Number(process.env.GEMINI_RETRY_MS) || 8000);
+      if (espera > 0)
+        await new Promise((r) => setTimeout(r, espera));
+    }
+    try {
+      return await geminiUmaRodada(modelo, acao, corpo, tetoMs);
+    } catch (erro) {
+      ultimo = erro;
+      const passageiro = !erro.status ||
+        [429, 500, 502, 503, 504].includes(erro.status);
+      if (!passageiro) throw erro;
+    }
+  }
+  throw ultimo;
+}
+async function geminiUmaRodada(modelo, acao, corpo, tetoMs) {
   let ultimo = new Error("sem chave GEMINI no Render");
   const infos = chavesInfo();
   for (let i = 0; i < infos.length; i++) {
@@ -830,7 +858,7 @@ async function transcreverAudio(dados, mime) {
       "so o que foi falado neste audio. Sem comentario, " +
       "sem aspas, sem inventar. Se nao der pra ouvir, " +
       "responda so: nao consegui ouvir" },
-  ], 60000);
+  ], 60000, { tentativas: 2 });
   return String(texto || "").trim();
 }
 module.exports = { ...module.exports, transcreverAudio };
@@ -851,7 +879,7 @@ async function ouvirAudio(dados, mime, pergunta) {
         "pra responder, curto>\n" : "") +
       "Sem inventar. Se nao der pra ouvir, responda so: " +
       "nao consegui ouvir" },
-  ], 90000);
+  ], 90000, { tentativas: 2 });
   const bruto = String(texto || "").trim();
   if (!bruto || /^n[aã]o consegui ouvir/i.test(bruto))
     return null;
