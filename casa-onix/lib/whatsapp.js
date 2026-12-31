@@ -159,6 +159,9 @@ class WhatsAppDiamante {
     this.baixarMidiaWhats = opcoes.baixarMidiaWhats || null;
     this.transcreverAudio = opcoes.transcreverAudio || null;
     this.ouvirAudio = opcoes.ouvirAudio || null;
+    // Voz falada (ordem do pai, 2026-12-31): injetavel
+    // pra teste; no real, Gemini TTS gratis (lib/voz.js).
+    this.gerarVoz = opcoes.gerarVoz || null;
   }
   audioCitado(msg) {
     const m = this.desembrulhar(msg && msg.message);
@@ -946,6 +949,33 @@ class WhatsAppDiamante {
         this.registrar("resposta enviada pro dono em " +
           Math.round((Date.now() - tInicio) / 100) / 10 +
           "s no total");
+        // Voz falada (ordem do pai, 2026-12-31): pediu
+        // voz ou mandou audio, responde tambem falando,
+        // nota de voz de verdade. Falhou: avisa honesto,
+        // nunca finge que falou.
+        const { querVoz } = require("./voz");
+        if (querVoz(textoBruto, tipo) &&
+            !querTranscrever) {
+          const gerar = this.gerarVoz ||
+            require("./voz").gerarVoz;
+          const voz = await gerar(resposta).catch(() => null);
+          if (voz && voz.dados && voz.dados.length) {
+            await this.esperarAntesEnviar();
+            const enviada = await this.sock.sendMessage(
+              remetente, { audio: voz.dados, ptt: true,
+                mimetype: voz.mimetype ||
+                  "audio/ogg; codecs=opus" });
+            this.marcarEnviada(enviada, "");
+            this.ultimaRespostaEm = Date.now();
+            this.registrar("voz enviada pro dono");
+          } else {
+            await this.enviarTexto(remetente,
+              "Pai, tentei falar em áudio e não consegui " +
+              "agora. Fica o escrito aí em cima. 💎")
+              .catch(() => {});
+            this.registrar("voz nao saiu, avisei honesto");
+          }
+        }
       } catch {
         this.registrar("erro simples: nao consegui enviar " +
           "a resposta pro dono");

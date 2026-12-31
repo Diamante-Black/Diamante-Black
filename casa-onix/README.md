@@ -1120,3 +1120,12 @@ verdade (tom/zoacao junto da pergunta, audio citado
 tambem), !transcrever intacto; resposta grande em
 partes de ~3.500 por secao/linha, 6s entre mensagens,
 parte que falha nao trava as proximas.
+
+Voz falada (2026-12-31): pediu voz ou mandou audio no
+privado, responde tambem em nota de voz de verdade.
+Gemini TTS gratis (gemini-2.5-flash-preview-tts) com as
+chaves GEMINI_API_KEY_1/_2 do Render, PCM convertido pra
+OGG/Opus com ffmpeg. Voz final masculina: o pai vai
+trazer o material; troca em GEMINI_VOZ_NOME no Render
+ou encaixa no lib/voz.js. Falhou: avisa honesto.
+Teste: teste-voz-falada.js.
