@@ -162,6 +162,80 @@ class WhatsAppDiamante {
     // Voz falada (ordem do pai, 2026-12-31): injetavel
     // pra teste; no real, Gemini TTS gratis (lib/voz.js).
     this.gerarVoz = opcoes.gerarVoz || null;
+    // Imagem (pacote da Esmeralda, 2026-12-31): gerar
+    // injetavel pra teste; no real, lib/imagem.js.
+    this.gerarImagem = opcoes.gerarImagem || null;
+    this.legendaAlma = opcoes.legendaAlma || null;
+  }
+  fotoCitado(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    for (const parte of [m.extendedTextMessage, m.imageMessage,
+        m.videoMessage, m.documentMessage, m.audioMessage]) {
+      const citado = parte && parte.contextInfo &&
+        parte.contextInfo.quotedMessage;
+      if (!citado) continue;
+      const q = this.desembrulhar(citado);
+      if (q.imageMessage)
+        return { key: msg.key, message: citado };
+    }
+    return null;
+  }
+  // Ver foto de verdade (pacote da Esmeralda): foto
+  // direta ou marcada/citada, baixa com a biblioteca do
+  // WhatsApp (criptografada, so quem esta na conversa
+  // abre), teto 8 MB, comprime largura 1200 com a base
+  // da Cristal pra caber na porta da Casa, e devolve
+  // data URI pra visao. Falhou: erro honesto, nunca
+  // fingir que viu.
+  async baixarFotoDoDono(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    const foto = m.imageMessage || {};
+    const tamanho = Number(foto.fileLength) || 0;
+    if (tamanho > 8 * 1024 * 1024) return { erro: "grande" };
+    let dados, erroBaixar = null;
+    for (let vez = 0; vez < 2 && !dados; vez++) {
+      try {
+        if (this.baixarMidiaWhats) {
+          dados = await this.baixarMidiaWhats(msg);
+        } else {
+          const baileys = await import("@whiskeysockets/baileys");
+          dados = await baileys.downloadMediaMessage(
+            msg, "buffer", {},
+            { logger: { level: "silent",
+                child: () => ({ level: "silent" }) },
+              reuploadRequest: this.sock &&
+                this.sock.updateMediaMessage });
+        }
+      } catch (erro) {
+        erroBaixar = erro;
+        if (vez === 0)
+          await new Promise((r) => setTimeout(r,
+            this.esperaMs === 0 ? 0 : 3000));
+      }
+    }
+    if (!dados && erroBaixar) throw erroBaixar;
+    if (!dados || !dados.length) return { erro: "vazia" };
+    if (dados.length > 8 * 1024 * 1024)
+      return { erro: "grande" };
+    const mime = String(foto.mimetype || "image/jpeg")
+      .split(";")[0];
+    try {
+      const sharp = require("sharp");
+      sharp.cache(false);
+      const comprimida = await sharp(dados).rotate()
+        .resize({ width: 1200, withoutEnlargement: true })
+        .jpeg({ quality: 80 }).toBuffer();
+      return { foto: "data:image/jpeg;base64," +
+        comprimida.toString("base64") };
+    } catch {
+      // Sem comprimir so se ja couber na porta da Casa
+      // e for formato que a visao aceita.
+      if (dados.length <= 4 * 1024 * 1024 &&
+          /^image\/(png|jpe?g|webp|gif)$/.test(mime))
+        return { foto: "data:" + mime + ";base64," +
+          Buffer.from(dados).toString("base64") };
+      return { erro: "formato" };
+    }
   }
   audioCitado(msg) {
     const m = this.desembrulhar(msg && msg.message);
@@ -814,7 +888,8 @@ class WhatsAppDiamante {
             Date.now() - this.ultimaRespostaTextoEm <
               2 * 60 * 1000);
         const donoFalando = !ehGrupo && quem.ehDono &&
-          (textoProprio || tipo === "audio") && !nossa;
+          (textoProprio || tipo === "audio" ||
+           tipo === "foto") && !nossa;
         if (!donoFalando) {
           this.registrar("mensagem recebida: " + onde +
             " propria (" + tipo + "), ignorada sem loop" +
@@ -919,6 +994,84 @@ class WhatsAppDiamante {
           continue;
         }
       }
+      // Ver foto (pacote da Esmeralda, 2026-12-31): foto
+      // direta com/sem legenda ou foto marcada/citada +
+      // pergunta de qualquer jeito vai pra visao de
+      // verdade, no contexto. Sem legenda, pergunta
+      // padrao; nunca mais "so respondo texto" pra foto.
+      let fotoDataUri = null;
+      const fotoAlvo = tipo === "foto" ? msg
+        : this.fotoCitado(msg);
+      if (fotoAlvo && this.sock && !audioAlvo) {
+        try {
+          const baixada = await this.baixarFotoDoDono(fotoAlvo);
+          if (baixada.foto) {
+            fotoDataUri = baixada.foto;
+            if (!textoBruto)
+              textoBruto = "Olha essa foto aí, pai, e me " +
+                "diz o que você vê, do seu jeito.";
+            this.registrar("foto do dono baixada pra visao");
+          } else {
+            await this.enviarTexto(remetente,
+              baixada.erro === "grande"
+                ? "Pai, essa foto é grande demais pra eu ver aqui (teto 8 MB). Manda uma menor. 💎"
+                : "Pai, não consegui abrir essa foto aqui, sem fingir que vi. Manda de novo. 💎");
+            this.registrar("foto do dono nao aberta, avisei honesto");
+            continue;
+          }
+        } catch (erro) {
+          await this.enviarTexto(remetente,
+            "Pai, travei baixando essa foto e não vi nada, " +
+            "sem inventar. Manda de novo daqui a pouco. 💎")
+            .catch(() => {});
+          this.registrar("erro simples: falha baixando foto " +
+            "do dono (" + String((erro && erro.message) ||
+              "sem motivo").slice(0, 80) + ")");
+          continue;
+        }
+      }
+      // Gerar imagem (pacote da Esmeralda, 2026-12-31):
+      // pediu do jeito dele, gera de verdade e entrega
+      // anexada, sem link, legenda com alma. Nao gerou:
+      // honesto, nunca dizer "criei" sem imagem na mao.
+      // Foto anexada/citada e pra ver, nao pra gerar.
+      const { ehPedidoGerarImagem, descricaoDoPedido } =
+        require("./imagem");
+      if (!fotoDataUri && this.sock &&
+          ehPedidoGerarImagem(textoBruto)) {
+        const gerar = this.gerarImagem ||
+          require("./imagem").gerarImagem;
+        const descricao = descricaoDoPedido(textoBruto);
+        let gerada = null;
+        try { gerada = await gerar(descricao); }
+        catch { gerada = null; }
+        if (gerada && gerada.dados && gerada.dados.length) {
+          let legenda = null;
+          try {
+            const pedir = this.legendaAlma ||
+              require("./chat").pedirLegendaAlma;
+            if (pedir) legenda = await pedir(
+              { imagem: { titulo: descricao } },
+              textoBruto, "so_pai");
+          } catch { legenda = null; }
+          await this.esperarAntesEnviar();
+          const enviada = await this.sock.sendMessage(
+            remetente, { image: gerada.dados,
+              caption: legenda || "Tá aí, pai 🎨" });
+          this.marcarEnviada(enviada, legenda || "");
+          this.ultimaRespostaEm = Date.now();
+          this.registrar("imagem gerada enviada pro dono (" +
+            (gerada.origem || "motor") + ")");
+        } else {
+          await this.enviarTexto(remetente,
+            "Pai, tentei gerar essa imagem agora e o motor " +
+            "não entregou, sem fingir que criei. Pede de " +
+            "novo daqui a pouco, ou descreve de outro " +
+            "jeito. 💎");
+          this.registrar("imagem nao gerada, avisei honesto");
+        }
+        continue;
+      }
       const texto = citado
         ? "[citando: \"" + citado + "\"] " + textoBruto
         : textoBruto;
@@ -950,7 +1103,8 @@ class WhatsAppDiamante {
       const tInicio = Date.now();
       try {
         resultado = await this.responder(texto, "so_pai",
-          { canal: "whatsapp", onde: "privado", quem: "dono" });
+          { canal: "whatsapp", onde: "privado", quem: "dono",
+            ...(fotoDataUri ? { foto: fotoDataUri } : {}) });
         resposta = (resultado && resultado.resposta) || "";
         const tempos = (resultado && resultado.tempos) || {};
         this.registrar("tempos: busca " +

@@ -2888,3 +2888,31 @@ trechosOrganizados = function trechosOrganizadosInteiros(busca) {
       String(t.trecho).replace(/\s+/g, " ").trim()
     ).join("\n\n");
 };
+
+// =================================================
+// Foto no WhatsApp (pacote da Esmeralda, 2026-12-31,
+// "pode" do pai): foto direta ou marcada/citada chega
+// no canal.foto (data URI ja comprimida no whatsapp.js)
+// e vai pra visao que ja existe, no contexto da
+// pergunta -- sem passar por contagem/genero/pagina/RAG,
+// que roubariam a pergunta da foto. "Guarda essa foto"
+// continua guardando pelo caminho de sempre. Legenda
+// com alma exportada pra imagem gerada usar a mesma.
+// So acrescentando: envolve o caminho de cima.
+// =================================================
+const whatsAntesFoto = module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  pedirLegendaAlma: pedirLegendaAoCerebro,
+  responderWhatsAppRapido: async (
+      armario, pergunta, nivel = "so_pai", canal) => {
+    if (!canal || !canal.foto)
+      return whatsAntesFoto(armario, pergunta, nivel, canal);
+    const inicio = Date.now();
+    const resultado = await responderChatLegendaAlma(
+      armario, pergunta, nivel, undefined, canal.foto);
+    if (resultado && !resultado.erro)
+      resultado.tempos = { busca_ms: 0,
+        cerebro_ms: Date.now() - inicio, caminho: "visao" };
+    return resultado;
+  },
+};
