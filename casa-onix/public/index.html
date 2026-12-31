@@ -109,7 +109,7 @@ pre{white-space:pre-wrap;background:#14141c;padding:14px;border-radius:12px}
 <h3>📚 Biblioteca da Gemini</h3>
 <button onclick="varrerBiblioteca()">🔍 Varrer biblioteca</button>
 <button onclick="organizarBiblioteca()">Organizar e ver andamento</button>
-<pre id="biblioteca-texto">Toque para ver.</pre>
+<pre id="biblioteca-texto">Carregando andamento da biblioteca...</pre>
 </section>
 <section class="grupo" data-abas="chat">
 <h2>💬 Chat — converse com Diamante Black</h2>
@@ -459,7 +459,7 @@ async function chamarBiblioteca(caminho,metodo){
   const chave=document.getElementById('chave').value||
     localStorage.getItem('chave-casa-onix')||'';
   const texto=document.getElementById('biblioteca-texto');
-  if(!chave){texto.textContent='Cola e salva a chave primeiro';return null;}
+  if(!chave){texto.textContent='Sem chave salva neste aparelho. Cola e salva a chave pra ver o andamento.';return null;}
   const r=await fetch(caminho,{method:metodo,cache:'no-store',headers:{'x-onix-key':chave}});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(d.erro||'falhou');
@@ -485,7 +485,9 @@ function bibliotecaAndando(d){
 async function verBibliotecaAgora(){
   try{
     const d=await chamarBiblioteca('/biblioteca/status','GET');
-    if(d&&!bibliotecaAndando(d)&&relogioBiblioteca){
+    const semChave=!document.getElementById('chave').value&&
+      !localStorage.getItem('chave-casa-onix');
+    if(((d&&!bibliotecaAndando(d))||semChave)&&relogioBiblioteca){
       clearInterval(relogioBiblioteca);
       relogioBiblioteca=null;
     }
@@ -755,6 +757,9 @@ async function enviarChat(){
 let abaAtual='chat';
 function trocarAba(nome){
   abaAtual=nome;
+  // Persistencia de aba (pedido do pai, 2026-12-30):
+  // atualizou a pagina, fica na mesma aba.
+  try{localStorage.setItem('aba-casa-onix',nome);}catch(e){}
   document.querySelectorAll('#abas button').forEach(b=>
     b.classList.toggle('ativa',b.dataset.aba===nome));
   document.querySelectorAll('#painel section[data-abas]').forEach(sec=>{
@@ -770,8 +775,17 @@ function trocarAba(nome){
 function mostrarPainel(){
   document.getElementById('entrada').style.display='none';
   document.getElementById('painel').style.display='block';
-  trocarAba('chat');
+  // Volta pra aba onde o pai estava antes de atualizar;
+  // sem aba salva, abre no Chat como sempre.
+  const abasValidas=['chat','alimentar','arquivo','buscar',
+    'memoria','historico','whatsapp','chave'];
+  let abaSalva=null;
+  try{abaSalva=localStorage.getItem('aba-casa-onix');}catch(e){}
+  trocarAba(abasValidas.includes(abaSalva)?abaSalva:'chat');
   if(typeof verWhats==='function')verWhats();
+  // Status da biblioteca carrega sozinho ao abrir, com
+  // numeros/cotas/andamento, sem tocar em nada; se ha
+  // varredura em fundo, segue contando em tempo real.
   if(typeof acompanharBiblioteca==='function')
     acompanharBiblioteca();
 }

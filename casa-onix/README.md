@@ -1051,3 +1051,12 @@ segundo plano" + tela contando em tempo real.
   Prova nova 15/15 (fundo sem novo toque, 429 pausa e
   retoma, duas leituras com numero subindo, status
   sem cache); suites antigas verdes.
+- Conserto na mesma noite (print do pai): atualizar a
+  pagina fazia o andamento sumir ("Toque para ver") e
+  voltava pra aba Chat. Agora status da biblioteca
+  carrega sozinho ao abrir com chave salva (numeros,
+  cotas, andamento, contando ao vivo se varrendo);
+  "sem chave" so sem chave salva. Aba atual salva no
+  aparelho (localStorage aba-casa-onix) e restaurada
+  ao carregar. Tela 1085->1099, teste 151->159
+  linhas, prova 17/17.

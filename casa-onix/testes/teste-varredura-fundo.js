@@ -129,6 +129,14 @@ global.fetch = async (url, opcoes = {}) => {
   confere("abrir tela/aba no meio ja entra contando",
     tela.includes("acompanharBiblioteca();") &&
     tela.includes("nome==='arquivo'"));
+  confere("status carrega sozinho, sem Toque para ver",
+    !tela.includes("Toque para ver") &&
+    tela.includes("Carregando andamento da biblioteca") &&
+    tela.includes("Sem chave salva neste aparelho"));
+  confere("aba persiste ao atualizar a pagina",
+    tela.includes("localStorage.setItem('aba-casa-onix'") &&
+    tela.includes("localStorage.getItem('aba-casa-onix')") &&
+    tela.includes("abasValidas.includes(abaSalva)"));
 
   // Rota de status: numero fresco, sem cache.
   await new Promise((r) => servidor.listen(0, r));
