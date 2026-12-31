@@ -115,12 +115,72 @@ function mp3PraOgg(mp3) {
   });
 }
 
+// Leitura em voz (ordem do pai, 2026-12-31): "leia ai
+// pra mim" citando uma mensagem le DO JEITO QUE TA, sem
+// resumir nem trocar palavra. So sai emoji (voz nao fala
+// desenho); palavra, ordem e pontuacao ficam. Texto
+// grande parte em audios seguidos sem perder letra:
+// pedacos de ate 700 letras cortando em fim de frase
+// quando da, senao em espaco entre palavras.
+function textoPraLer(texto) {
+  return String(texto || "")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+    .replace(/\s+/g, " ").trim();
+}
+function partirLeitura(texto, teto = 700) {
+  const inteiro = textoPraLer(texto);
+  if (!inteiro) return [];
+  if (inteiro.length <= teto) return [inteiro];
+  const frases = inteiro.match(
+    /[^.!?…]+[.!?…]+["'”’)\]]*\s*|[^.!?…]+$/g) || [inteiro];
+  const pedacos = [];
+  let atual = "";
+  const empurrar = () => {
+    if (atual.trim()) pedacos.push(atual.trim());
+    atual = "";
+  };
+  for (const fraseBruta of frases) {
+    let frase = fraseBruta.trim();
+    while (frase.length > teto) {
+      // Frase maior que o teto: corta em espaco, sem
+      // partir palavra nem perder letra.
+      empurrar();
+      let corte = frase.lastIndexOf(" ", teto);
+      if (corte < teto / 2) corte = teto;
+      pedacos.push(frase.slice(0, corte).trim());
+      frase = frase.slice(corte).trim();
+    }
+    if (!frase) continue;
+    if (atual && atual.length + 1 + frase.length > teto)
+      empurrar();
+    atual = atual ? atual + " " + frase : frase;
+  }
+  empurrar();
+  return pedacos;
+}
+// Pediu leitura do jeito dele: "leia ai pra mim", "le
+// isso", "ler essa mensagem", "narra ai". Sem acento na
+// comparacao, porque o pai escreve do jeito dele.
+function ehPedidoLeitura(textoBruto) {
+  const t = String(textoBruto || "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .trim();
+  if (!t) return false;
+  return /^(leia|le|ler|narra|narrar)\b/.test(t) ||
+    /\b(leia|le|ler|narra|narrar)\b.{0,25}\b(ai|pra mim|para mim|isso|essa|esse|mensagem|texto|citado|marcado)\b/
+      .test(t) ||
+    /\b(pra|para) (voce )?ler\b/.test(t);
+}
+
 // Voz final do pai (2026-12-31): Antonio, Brasil
 // masculina natural (Edge TTS da Cristal, sem chave).
 // Se o Edge nao responder, Gemini TTS de reserva pra
 // ele nunca ficar mudo. Devolve OGG ou null honesto.
+// opcoes.leitura: texto ja veio em pedaco de leitura,
+// sem o corte de 800 nem limpeza que troca palavra.
 async function gerarVoz(texto, opcoes = {}) {
-  const fala = textoPraFalar(texto);
+  const fala = opcoes.leitura
+    ? textoPraLer(texto) : textoPraFalar(texto);
   if (!fala) return null;
   try {
     const gerar = opcoes.gerarNarracao ||
@@ -140,7 +200,8 @@ async function gerarVoz(texto, opcoes = {}) {
 // primeira limitar/falhar. Devolve { dados, mimetype }
 // OGG pronto pra nota de voz, ou null honesto.
 async function gerarVozGemini(texto, opcoes = {}) {
-  const fala = textoPraFalar(texto);
+  const fala = opcoes.leitura
+    ? textoPraLer(texto) : textoPraFalar(texto);
   if (!fala) return null;
   const buscar = opcoes.fetch || fetch;
   const converter = opcoes.converter || pcmPraOgg;
@@ -202,4 +263,5 @@ function querVoz(textoBruto, tipo) {
 }
 
 module.exports = { gerarVoz, gerarVozGemini, textoPraFalar,
+  textoPraLer, partirLeitura, ehPedidoLeitura,
   querVoz, pcmPraOgg, mp3PraOgg, TETO_LETRAS_FALA };

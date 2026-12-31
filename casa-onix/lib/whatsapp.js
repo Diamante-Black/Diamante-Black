@@ -717,6 +717,27 @@ class WhatsAppDiamante {
     }
     return "";
   }
+  // Leitura em voz (ordem do pai, 2026-12-31): o texto
+  // citado INTEIRO, sem o corte de 500 do contexto, pra
+  // ler do jeito que ta na mensagem, sem perder letra.
+  textoCitadoInteiro(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    for (const parte of [m.extendedTextMessage, m.imageMessage,
+        m.videoMessage, m.documentMessage, m.audioMessage]) {
+      const citado = parte && parte.contextInfo &&
+        parte.contextInfo.quotedMessage;
+      if (!citado) continue;
+      const q = this.desembrulhar(citado);
+      const texto = q.conversation ||
+        (q.extendedTextMessage && q.extendedTextMessage.text) ||
+        (q.imageMessage && q.imageMessage.caption) ||
+        (q.videoMessage && q.videoMessage.caption) ||
+        (q.documentMessage && q.documentMessage.caption) || "";
+      if (texto && String(texto).trim())
+        return String(texto).trim();
+    }
+    return "";
+  }
   // Primeira fase: so privado do dono responde, pelo chat
   // que ja existe. Grupo/comum: conta e nao guarda nada.
   // Um trabalho por vez: mensagens entram numa fila serial,
@@ -947,6 +968,88 @@ class WhatsAppDiamante {
       const querTranscrever =
         /^!transcrever\b/i.test(textoBruto) ||
         /\btranscrev|escreve em texto/i.test(textoBruto);
+      // Leitura em voz (ordem do pai, 2026-12-31):
+      // "leia ai pra mim" citando mensagem le o texto
+      // citado DO JEITO QUE TA, em audio Antonio, sem
+      // resumir, sem trocar palavra e sem passar pelo
+      // cerebro. Grande: audios seguidos na ordem, sem
+      // perder letra. Leitura entra no historico dele
+      // (20 trocas; encheu, a mais velha sai e renova,
+      // como ja e o historico). Sem citado: honesto,
+      // pede pra marcar a mensagem. Audio citado sem
+      // texto continua no ouvido de sempre.
+      const { ehPedidoLeitura, partirLeitura } =
+        require("./voz");
+      const citadoInteiro = this.textoCitadoInteiro(msg);
+      if (this.sock && ehPedidoLeitura(textoBruto) &&
+          (citadoInteiro || !audioAlvo)) {
+        if (!citadoInteiro) {
+          await this.enviarTexto(remetente,
+            "Pai, marca/cita a mensagem que você quer " +
+            "que eu leia e manda \"leia aí pra mim\" " +
+            "que eu leio do jeito que tá, em áudio. 💎");
+          this.registrar(
+            "leitura pedida sem citado, pedi pra marcar");
+          continue;
+        }
+        const pedacos = partirLeitura(citadoInteiro);
+        const gerarLeitura = this.gerarVoz ||
+          require("./voz").gerarVoz;
+        let lidos = 0, falhasLeitura = 0;
+        for (const pedaco of pedacos) {
+          let vozLeitura = await gerarLeitura(pedaco,
+            { leitura: true }).catch(() => null);
+          if (!vozLeitura || !vozLeitura.dados ||
+              !vozLeitura.dados.length)
+            vozLeitura = await gerarLeitura(pedaco,
+              { leitura: true }).catch(() => null);
+          if (vozLeitura && vozLeitura.dados &&
+              vozLeitura.dados.length) {
+            await this.esperarAntesEnviar();
+            const enviadaLeitura = await this.sock
+              .sendMessage(remetente,
+                { audio: vozLeitura.dados, ptt: true,
+                  mimetype: vozLeitura.mimetype ||
+                    "audio/ogg; codecs=opus" });
+            this.marcarEnviada(enviadaLeitura, "");
+            this.ultimaRespostaEm = Date.now();
+            lidos++;
+          } else falhasLeitura++;
+        }
+        // Historico: a leitura entra como troca dele;
+        // teto de 20 no armario apaga a mais velha.
+        if (this.armario &&
+            this.armario.registrarTrocaChat) {
+          await this.armario.registrarTrocaChat({
+            pergunta: textoBruto +
+              " [leitura da mensagem citada]",
+            resposta: falhasLeitura
+              ? "[leitura em voz: " + lidos + " de " +
+                pedacos.length + " audios sairam] " +
+                citadoInteiro
+              : "[leitura em voz] " + citadoInteiro,
+            nivel: "so_pai", origem: "whatsapp-leitura",
+          }).catch(() => null);
+        }
+        if (falhasLeitura) {
+          await this.enviarTexto(remetente, lidos
+            ? "Pai, li " + lidos + " de " +
+              pedacos.length + " partes em áudio; " +
+              "o resto não saiu agora, sem fingir. " +
+              "Pede de novo daqui a pouco. 💎"
+            : "Pai, tentei ler em áudio e não consegui " +
+              "agora, sem fingir que li. Pede de novo " +
+              "daqui a pouco. 💎").catch(() => {});
+          this.registrar("leitura em voz falhou em " +
+            falhasLeitura + " de " + pedacos.length +
+            " partes, avisei honesto");
+        } else {
+          this.registrar("leitura em voz enviada pro " +
+            "dono (" + lidos + " audio(s), texto citado " +
+            "inteiro)");
+        }
+        continue;
+      }
       if (audioAlvo && this.sock &&
           (!textoBruto || querTranscrever ||
            tipo !== "audio")) {
