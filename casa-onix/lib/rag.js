@@ -1494,3 +1494,55 @@ async function verFoto(fotoDataUri, pergunta, opcoes = {}) {
 }
 module.exports = { ...module.exports,
   assistirVideo, verFoto, corrida3 };
+
+// =================================================
+// Etiquetador (ordem do pai, 2026-12-31): quem acha
+// nao entrega cru. Arquivo pedido passa pelo
+// etiquetador: lista/tabela montada numerada, um
+// item por linha, INTEIRO sem o corte de 3.000
+// letras de cima (WhatsApp parte em mensagens
+// numeradas sem perder letra); codigo inteiro cru
+// com etiqueta. Reacao nao e pedido de arquivo,
+// mesmo se a ficha da mensagem reagida tiver
+// "manda" e "codigo" no texto (prova do print:
+// 😂 despejou a tabela de emojis sem pedir).
+// So acrescentando: envolve os de cima.
+// =================================================
+const etiquetadorRag = require("./etiquetador");
+const ehPedidoArquivoAntesEtiqueta = ehPedidoArquivo;
+const entregarArquivoAntesEtiqueta = entregarArquivo;
+module.exports = { ...module.exports,
+  ehPedidoArquivo: (pergunta) =>
+    !etiquetadorRag.ehReacao(pergunta) &&
+    ehPedidoArquivoAntesEtiqueta(pergunta),
+  entregarArquivo: async (armario, pergunta, nivel) => {
+    if (etiquetadorRag.ehReacao(pergunta)) return null;
+    const resultado =
+      await entregarArquivoAntesEtiqueta(
+        armario, pergunta, nivel);
+    if (!resultado) return resultado;
+    if (resultado.arquivo && resultado.arquivo.id) {
+      const texto = await textoInteiro(
+        armario, resultado.arquivo.id, nivel);
+      if (texto)
+        resultado.resposta = etiquetadorRag.montarArquivo(
+          resultado.arquivo.nome, texto);
+      resultado.etiquetado = true;
+      return resultado;
+    }
+    // Mais de um achado: a escolha tambem vai montada,
+    // numerada, um por linha, com respiro.
+    if (/^Achei mais de um/.test(resultado.resposta || "")) {
+      const linhas = resultado.resposta.split(/\r?\n/);
+      const opcoes = linhas
+        .filter((l) => /^\s*•\s+/.test(l))
+        .map((l) => l.replace(/^\s*•\s+/, "").trim());
+      if (opcoes.length)
+        resultado.resposta = linhas[0] + "\n\n" +
+          etiquetadorRag.montarLista(opcoes);
+      resultado.etiquetado = true;
+    }
+    return resultado;
+  },
+  etiquetador: etiquetadorRag,
+};

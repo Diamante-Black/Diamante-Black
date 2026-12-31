@@ -1219,7 +1219,9 @@ class WhatsAppDiamante {
             "do seu jeito, levando o emoji e a mensagem " +
             "em conta: 1 ou 2 frases no maximo, sem frase " +
             "programada, sem explicar mecanica, sem dizer " +
-            "que so responde texto. Emoji com freio."
+            "que so responde texto. Emoji com freio. " +
+            "Reacao nao e pedido: nao mande arquivo, " +
+            "lista nem tabela do armario."
           : "[reacao do pai no WhatsApp privado] O pai " +
             "tirou a reacao " + ondeAlvo + ". Responda a " +
             "ele curto, com alma, do seu jeito, sem drama " +
@@ -1236,6 +1238,19 @@ class WhatsAppDiamante {
         } catch {
           this.registrar("erro simples: cerebro nao " +
             "respondeu a reacao agora");
+        }
+        // Etiquetador: reacao nao e pedido. Se algum
+        // caminho despejar arquivo/pagina/lista longa
+        // numa reacao, segura e responde curto.
+        if (resultadoReacao &&
+            (resultadoReacao.origem_resposta ===
+               "arquivo_armario" ||
+             resultadoReacao.origem_resposta ===
+               "pagina_bibliotecario" ||
+             respostaReacao.length > 700)) {
+          this.registrar("etiquetador segurou despejo " +
+            "em reacao, resposta curta");
+          respostaReacao = "";
         }
         if (!respostaReacao)
           respostaReacao = reacao.emoji

@@ -7,6 +7,7 @@
 // de "deSENHA-me um carneiro" e barrava a pergunta. Agora
 // segredo so palavra inteira com contexto de valor, igual
 // ao upload: "senha:"/"token:" barra, "desenha-me" passa.
+const etiquetador = require("./etiquetador");
 const SEGREDO =
   /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 
@@ -1740,6 +1741,7 @@ async function responderChatHistoricoPedido(
   fotoBruta, anexoVideo) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!fotoBruta && !anexoVideo && texto &&
+      !etiquetador.ehReacao(texto) &&
       !SEGREDO.test(texto) && ehPedidoHistorico(texto))
     return responderPedidoHistorico(armario, texto, nivel);
   return responderChatLegendaAlma(
@@ -2577,7 +2579,8 @@ async function responderWhatsAppConteudo(armario, pergunta,
     nivel = "so_pai", contextoCanal) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
-  if (texto && !SEGREDO.test(texto) &&
+  if (texto && !etiquetador.ehReacao(texto) &&
+      !SEGREDO.test(texto) &&
       !ehEspecialSemConteudo(falaDele) &&
       bibliotecario.ehPerguntaConteudo(falaDele))
     return responderConteudoLivro(armario, texto, nivel,
@@ -2629,6 +2632,7 @@ async function responderChatPagina(armario, pergunta,
   if (!fotoBruta && !anexoVideo && texto &&
       !SEGREDO.test(texto) &&
       !ehEspecialSemConteudo(texto) &&
+      !etiquetador.ehReacao(texto) &&
       bibliotecario.paginaPedida(texto)) {
     const r = await responderPaginaDireto(
       armario, texto, nivel);
@@ -2643,6 +2647,7 @@ async function responderWhatsAppPagina(armario, pergunta,
   const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
   if (texto && !SEGREDO.test(texto) &&
       !ehEspecialSemConteudo(falaDele) &&
+      !etiquetador.ehReacao(texto) &&
       bibliotecario.paginaPedida(falaDele)) {
     const r = await responderPaginaDireto(
       armario, falaDele, nivel,
@@ -2665,6 +2670,10 @@ async function tentarRag(armario, pergunta, nivel) {
   const texto = String(pergunta || "").trim().slice(0, 1000)
     .replace(/^\[citando: "[^"]*"\]\s*/, "");
   if (!texto || SEGREDO.test(texto)) return null;
+  // Etiquetador: reacao nao e pedido -- nao busca
+  // arquivo nem trecho pra despejar; quem responde
+  // e o cerebro, curto, com alma.
+  if (etiquetador.ehReacao(texto)) return null;
   let resultado = null;
   if (rag.ehPedidoArquivo(texto))
     resultado = await rag.entregarArquivo(armario, texto, nivel);
@@ -3188,4 +3197,66 @@ module.exports = { ...module.exports,
           ? null : filtro.texto;
       }
     : legendaAntesFiltro,
+};
+
+// =================================================
+// Etiquetador (ordem do pai, 2026-12-31): etapa
+// final antes de entregar, igual a loja dele --
+// quem acha entrega pro etiquetador, ele monta
+// bonito e so ai entrega pro que leva.
+// 1) Reacao nao e pedido: se algum caminho tentar
+//    despejar arquivo/pagina/lista ou resposta
+//    longa numa reacao, segura e responde curto,
+//    com alma. As travas de cima (RAG, pagina,
+//    conteudo, historico) ja nem buscam; esta e a
+//    ultima barreira.
+// 2) Resposta gerada (cerebro/bibliotecaria) com
+//    lista batalhada sai montada: um item por
+//    linha, numerado, com respiro.
+// 3) Pagina inteira, arquivo inteiro (ja
+//    etiquetado no rag), trecho, contagem e
+//    historico nao mexem: inteiro, sem perder
+//    letra. So acrescentando: envolve os de cima.
+// =================================================
+function etiquetarResultado(pergunta, resultado) {
+  if (!resultado || resultado.erro ||
+      typeof resultado.resposta !== "string")
+    return resultado;
+  if (etiquetador.ehReacao(pergunta)) {
+    const despejo =
+      resultado.origem_resposta === "arquivo_armario" ||
+      resultado.origem_resposta === "pagina_bibliotecario" ||
+      resultado.resposta.length > 700;
+    if (despejo) {
+      resultado.resposta =
+        etiquetador.respostaCurtaReacao(pergunta);
+      resultado.origem_resposta = "reacao_curta";
+      resultado.etiquetado = true;
+    }
+    return resultado;
+  }
+  const gerado = resultado.cerebro_ligado === true ||
+    resultado.origem_resposta === "gemini_bibliotecaria";
+  if (gerado) {
+    const montada =
+      etiquetador.organizarListaBatalhada(resultado.resposta);
+    if (montada !== resultado.resposta) {
+      resultado.resposta = montada;
+      resultado.etiquetado = true;
+    }
+  }
+  return resultado;
+}
+const chatAntesEtiqueta = module.exports.responderChat;
+const whatsAntesEtiqueta =
+  module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta, ...resto) =>
+    etiquetarResultado(pergunta,
+      await chatAntesEtiqueta(armario, pergunta, ...resto)),
+  responderWhatsAppRapido: async (
+      armario, pergunta, ...resto) =>
+    etiquetarResultado(pergunta,
+      await whatsAntesEtiqueta(armario, pergunta, ...resto)),
+  etiquetador,
 };
