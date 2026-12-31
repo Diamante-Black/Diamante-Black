@@ -1700,3 +1700,32 @@ WhatsAppDiamante.prototype.enviarTexto =
   };
 module.exports = { ...module.exports,
   partirTextoInteiro, TETO_MENSAGEM_WHATS };
+
+// =================================================
+// Ultima barreira de vazamento no envio (ordem do
+// pai, 2026-12-31): codigo interno do cerebro nao
+// sai pro WhatsApp do pai de jeito nenhum. So mexe
+// no token colado no comeco ou na mensagem que e so
+// codigo interno (vira resposta honesta curta);
+// pagina inteira, transcricao e texto do pai passam
+// inteiros, sem perder letra. Legenda de midia
+// tambem passa pela barreira. So acrescentando:
+// envolve o enviarTexto e o legendaCurta de cima.
+// =================================================
+const filtroEnvio = require("./filtro-resposta");
+const enviarTextoAntesFiltro =
+  WhatsAppDiamante.prototype.enviarTexto;
+WhatsAppDiamante.prototype.enviarTexto =
+  async function enviarTextoFiltrado(para, texto) {
+    return enviarTextoAntesFiltro.call(this, para,
+      filtroEnvio.barrarCodigoNoEnvio(texto));
+  };
+const legendaCurtaAntesFiltro =
+  WhatsAppDiamante.prototype.legendaCurta;
+WhatsAppDiamante.prototype.legendaCurta =
+  function legendaCurtaFiltrada(resposta, tipo) {
+    return legendaCurtaAntesFiltro.call(this,
+      filtroEnvio.barrarCodigoNoEnvio(resposta), tipo);
+  };
+module.exports = { ...module.exports,
+  filtroResposta: filtroEnvio };

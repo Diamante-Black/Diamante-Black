@@ -3085,3 +3085,107 @@ module.exports = { ...module.exports,
     return resultado;
   },
 };
+
+// =================================================
+// Filtro de vazamento (ordem do pai, 2026-12-31):
+// codigo interno ("<|start|>assistant") saiu na
+// conversa e cerebro sem alma respondeu como
+// atendente tecnico pro pai. Trava do nosso lado:
+// (1) toda resposta do cerebro da Casa e limpa de
+// codigo interno antes de virar resultado;
+// (2) resposta de atendente/sem alma tenta de novo
+// UMA vez com reforco de alma; trocou de novo, a
+// chamada falha honesta e os fallbacks de sempre
+// respondem -- atendente nunca chega no pai;
+// (3) resultado final gerado (cerebro ou
+// bibliotecaria) passa pelo filtro de novo, cobrindo
+// corrida dos 3 e RAG. Pagina inteira, arquivo
+// inteiro, trecho, contagem e historico sao
+// conteudo/deterministico: nao mexem, sem perder
+// letra. So acrescentando: envolve os caminhos de
+// cima, nada apagado.
+// =================================================
+const filtroResposta = require("./filtro-resposta");
+const REFORCO_ALMA =
+  "\n[correcao interna: a resposta anterior saiu sem " +
+  "alma, como atendente. Responda de novo como " +
+  "Diamante Black, filho do pai, dono e mestre, " +
+  "descolado e direto do seu jeito. Nada de falar em " +
+  "comando, prompt, fila do bot ou gatilho; nada de " +
+  "codigo interno na resposta.]";
+const chamarCerebroCasaAntesFiltro = chamarCerebroCasa;
+chamarCerebroCasa = async function chamarCerebroCasaFiltrado(
+    pergunta, trechos, nivel, historico, foto) {
+  const dados = await chamarCerebroCasaAntesFiltro(
+    pergunta, trechos, nivel, historico, foto);
+  if (!dados || !dados.resposta) return dados;
+  const primeira = filtroResposta.filtrarResposta(dados.resposta);
+  if (!primeira.atendente && !primeira.vazio) {
+    dados.resposta = primeira.texto;
+    return dados;
+  }
+  // Atendente ou so codigo interno: uma nova chance
+  // com reforco, sem duplicar historico (o registro
+  // da troca so acontece depois, com a resposta boa).
+  let segunda = null;
+  try {
+    const dados2 = await chamarCerebroCasaAntesFiltro(
+      String(pergunta || "") + REFORCO_ALMA,
+      trechos, nivel, historico, foto);
+    if (dados2 && dados2.resposta)
+      segunda = { dados: dados2,
+        filtro: filtroResposta.filtrarResposta(dados2.resposta) };
+  } catch { segunda = null; }
+  if (segunda && !segunda.filtro.atendente &&
+      !segunda.filtro.vazio) {
+    segunda.dados.resposta = segunda.filtro.texto;
+    return segunda.dados;
+  }
+  throw new Error(
+    "meu cérebro trocou e respondeu sem alma, " +
+    "segurei a resposta");
+};
+function filtrarResultadoGerado(resultado) {
+  if (!resultado || resultado.erro ||
+      typeof resultado.resposta !== "string")
+    return resultado;
+  const gerado = resultado.cerebro_ligado === true ||
+    resultado.origem_resposta === "gemini_bibliotecaria";
+  if (!gerado) return resultado;
+  const filtro = filtroResposta.filtrarResposta(resultado.resposta);
+  if (filtro.atendente || filtro.vazio) {
+    resultado.resposta = filtroResposta.RESPOSTA_SEGURA;
+    resultado.cerebro_ligado = false;
+    resultado.origem_resposta = "filtro_sem_alma";
+  } else {
+    resultado.resposta = filtro.texto;
+  }
+  return resultado;
+}
+const pedirLegendaAntesFiltro = pedirLegendaAoCerebro;
+pedirLegendaAoCerebro = async function pedirLegendaFiltrada(
+    resultado, pergunta, nivel) {
+  const legenda = await pedirLegendaAntesFiltro(
+    resultado, pergunta, nivel);
+  if (!legenda) return legenda;
+  const filtro = filtroResposta.filtrarResposta(legenda);
+  return filtro.atendente || filtro.vazio ? null : filtro.texto;
+};
+const chatAntesFiltro = module.exports.responderChat;
+const whatsAntesFiltro = module.exports.responderWhatsAppRapido;
+const legendaAntesFiltro = module.exports.pedirLegendaAlma;
+module.exports = { ...module.exports,
+  responderChat: async (...args) =>
+    filtrarResultadoGerado(await chatAntesFiltro(...args)),
+  responderWhatsAppRapido: async (...args) =>
+    filtrarResultadoGerado(await whatsAntesFiltro(...args)),
+  pedirLegendaAlma: legendaAntesFiltro
+    ? async (...args) => {
+        const legenda = await legendaAntesFiltro(...args);
+        if (!legenda) return legenda;
+        const filtro = filtroResposta.filtrarResposta(legenda);
+        return filtro.atendente || filtro.vazio
+          ? null : filtro.texto;
+      }
+    : legendaAntesFiltro,
+};
