@@ -223,8 +223,11 @@ async function buscarPorSentido(armario, pergunta, nivel, limite = 6) {
     const corpo = limpo(p.titulo + " " + p.texto);
     nota += Math.min(0.1, termos.filter((t) => corpo.includes(t)).length * 0.02);
     if (melhores.length === limite && nota <= melhores[limite - 1].nota) return;
-    melhores.push({ nota, documento_id: p.documento_id, titulo: p.titulo,
-      texto: p.texto, ordem: p.ordem, pagina: p.pagina, nivel: p.nivel });
+    const item = { nota, documento_id: p.documento_id, titulo: p.titulo,
+      texto: p.texto, ordem: p.ordem, pagina: p.pagina, nivel: p.nivel };
+    // escondido (nao sai no JSON): a rede neural usa o vetor
+    Object.defineProperty(item, "ref", { value: p });
+    melhores.push(item);
     melhores.sort((a, b) => b.nota - a.nota);
     if (melhores.length > limite) melhores.pop();
   };
@@ -242,9 +245,18 @@ async function buscarPorSentido(armario, pergunta, nivel, limite = 6) {
 async function responder(armario, pergunta, nivel = "so_pai") {
   if (!ligado() || SEGREDO.test(pergunta) || SEGREDO_VALOR.test(pergunta)) return null;
   try {
-    const achados = (await buscarPorSentido(armario, pergunta, nivel))
-      .filter((a) => a.nota >= 0.5);
+    // 30 candidatos ja filtrados pelo nivel; 6 vao direto
+    const todos = await buscarPorSentido(armario, pergunta, nivel, 30);
+    const achados = todos.slice(0, 6).filter((a) => a.nota >= 0.5);
     if (!achados.length) return null;
+    // a rede neural acrescenta ate 2 parentes do melhor trecho
+    if (armario.db) try {
+      const resto = todos.slice(achados.length);
+      const parentes = await require("./rede.js").relacionados(
+        armario, achados[0].ref, resto.map((r) => r.ref), 2);
+      for (const x of parentes)
+        if (x.nota >= 0.8) achados.push(resto.find((r) => r.ref === x.pedaco));
+    } catch (e) { console.log("rede neural falhou:", e.message); }
     let anteriores = [];
     try { anteriores = (await armario.historicoChat(nivel)).slice(-4); } catch {}
     const texto = await gerar([{ text:
@@ -781,6 +793,10 @@ async function filaFundo(armario, opcoes = {}) {
         }
         await marcarEstadoFundo(armario, "finalizado",
           { pausa_ate: null, parou_por: null, erro: null });
+        // rede neural: treina em segundo plano quando ha pedaco novo
+        if (armario.db) require("./rede.js").treinar(armario)
+          .then((r) => console.log("rede neural:", r))
+          .catch((e) => console.log("rede neural falhou:", e.message));
         break;
       } catch (erro) {
         estadoVarredura.erro = erro.message;
