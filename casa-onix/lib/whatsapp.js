@@ -172,6 +172,14 @@ class WhatsAppDiamante {
     this.assistirVideo = opcoes.assistirVideo || null;
     this.baixarVideoWhats = opcoes.baixarVideoWhats || null;
     this.baixarLinkVideo = opcoes.baixarLinkVideo || null;
+    // Reacao do pai (ordem dele, 2026-12-31): ele reagiu
+    // com coracao numa mensagem e o Diamante so sentiu
+    // que chegou reacao, sem saber qual emoji nem em qual
+    // mensagem. Guardamos id -> texto/legenda/tipo do que
+    // nos enviamos (memoria + Mongo, teto e prazo) pra
+    // reconhecer a mensagem reagida de verdade, inclusive
+    // depois de reiniciar a casa.
+    this.enviadasPorId = new Map();
   }
   fotoCitado(msg) {
     const m = this.desembrulhar(msg && msg.message);
@@ -462,7 +470,7 @@ class WhatsAppDiamante {
       av.apagar(baixado.caminho);
     }
   }
-  marcarEnviada(resultadoEnvio, texto) {
+  marcarEnviada(resultadoEnvio, texto, tipoEnviada) {
     const id = resultadoEnvio && resultadoEnvio.key &&
       resultadoEnvio.key.id;
     if (id) {
@@ -470,11 +478,68 @@ class WhatsAppDiamante {
       if (this.idsEnviados.size > 200)
         this.idsEnviados =
           new Set([...this.idsEnviados].slice(-100));
+      // Reacao do pai: lembrar o que era essa mensagem
+      // (texto ou legenda, curto) e o tipo, pra quando
+      // ele reagir nela o Diamante saber qual foi.
+      const ficha = {
+        texto: String(texto || "").slice(0, 500),
+        tipo: tipoEnviada || (texto ? "texto" : "midia"),
+        quando: Date.now(),
+      };
+      this.enviadasPorId.set(id, ficha);
+      if (this.enviadasPorId.size > 200)
+        for (const velha of
+            [...this.enviadasPorId.keys()].slice(0, 100))
+          this.enviadasPorId.delete(velha);
+      this.guardarEnviada(id, ficha).catch(() => {});
     }
     if (texto) {
       this.ultimaRespostaTexto = String(texto);
       this.ultimaRespostaTextoEm = Date.now();
     }
+  }
+  // Ficha da enviada no Mongo (sobrevive a reinicio da
+  // casa); prazo de 30 dias, sem segredo: so o texto/
+  // legenda curto que o proprio Diamante mandou pro pai.
+  async guardarEnviada(id, ficha) {
+    const col = this.armario && this.armario.db
+      ? this.armario.col("whatsapp_enviadas") : null;
+    if (!col) return;
+    await col.updateOne({ _id: id },
+      { $set: { ...ficha } }, { upsert: true });
+    await col.deleteMany(
+      { quando: { $lt: Date.now() - 30 * 24 * 3600 * 1000 } })
+      .catch(() => {});
+  }
+  async fichaEnviada(id) {
+    if (!id) return null;
+    const naMemoria = this.enviadasPorId.get(id);
+    if (naMemoria) return naMemoria;
+    const col = this.armario && this.armario.db
+      ? this.armario.col("whatsapp_enviadas") : null;
+    if (!col) return null;
+    const achada = await col.findOne({ _id: id })
+      .catch(() => null);
+    if (!achada) return null;
+    const ficha = { texto: String(achada.texto || ""),
+      tipo: achada.tipo || "texto",
+      quando: achada.quando || 0 };
+    this.enviadasPorId.set(id, ficha);
+    return ficha;
+  }
+  // Reacao que chegou (Baileys): emoji em text (vazio =
+  // ele tirou a reacao) e a mensagem reagida em key.
+  // Emoji limpo e curto: campo de fora nao vira ordem
+  // pro cerebro.
+  reacaoDaMensagem(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    const r = m.reactionMessage;
+    if (!r) return null;
+    const emoji = String(r.text || "")
+      .replace(/[\r\n[\]{}"']/g, "").trim().slice(0, 16);
+    const alvo = r.key || {};
+    return { emoji, alvoId: alvo.id || "",
+      alvoMinha: !!alvo.fromMe };
   }
   registrar(texto) {
     const hora = new Date().toLocaleTimeString("pt-BR",
@@ -1009,7 +1074,7 @@ class WhatsAppDiamante {
       : await this.sock.sendMessage(para,
           { video: midia.dados, caption: legenda,
             mimetype: "video/mp4" });
-    this.marcarEnviada(enviada, legenda);
+    this.marcarEnviada(enviada, legenda, midia.tipo);
     this.ultimaRespostaEm = Date.now();
     this.registrar("midia enviada pro dono (" + midia.tipo + ")");
     return midia.tipo;
@@ -1069,7 +1134,8 @@ class WhatsAppDiamante {
               2 * 60 * 1000);
         const donoFalando = !ehGrupo && quem.ehDono &&
           (textoProprio || tipo === "audio" ||
-           tipo === "foto" || tipo === "video") && !nossa;
+           tipo === "foto" || tipo === "video" ||
+           tipo === "reacao") && !nossa;
         if (!donoFalando) {
           this.registrar("mensagem recebida: " + onde +
             " propria (" + tipo + "), ignorada sem loop" +
@@ -1116,6 +1182,77 @@ class WhatsAppDiamante {
       this.registrar("mensagem do dono recebida (privado, " +
         tipo + (tipoEvento === "append" ? ", sincronizada" : "") +
         ")");
+      // Reacao do pai (ordem dele, 2026-12-31): ele
+      // reagiu com emoji numa mensagem e o Diamante so
+      // sentia que chegou reacao, respondendo texto
+      // programado. Agora reconhece QUAL emoji e em qual
+      // mensagem (ficha do que enviamos, memoria/Mongo) e
+      // o cerebro responde curto, com alma, sem frase
+      // programada e sem explicar mecanica. Nao achou a
+      // mensagem: diz que nao tem o texto dela aqui, sem
+      // inventar qual era. Emoji vazio = ele tirou a
+      // reacao. Grupo/comum ja ficaram sem resposta acima.
+      if (tipo === "reacao") {
+        const reacao = this.reacaoDaMensagem(msg) ||
+          { emoji: "", alvoId: "", alvoMinha: true };
+        if (!this.sock) {
+          this.registrar("erro simples: reacao do dono mas " +
+            "estou desconectado, sem resposta");
+          continue;
+        }
+        const ficha = await this.fichaEnviada(reacao.alvoId);
+        const ondeAlvo = ficha
+          ? "na minha mensagem (" + ficha.tipo + ")" +
+            (ficha.texto
+              ? ": \"" + ficha.texto.slice(0, 500) + "\""
+              : " sem legenda")
+          : reacao.alvoMinha
+            ? "numa mensagem minha (nao tenho o texto " +
+              "dela aqui, nao invente qual era)"
+            : "numa mensagem dele mesmo na conversa " +
+              "(nao tenho o texto dela aqui, nao invente " +
+              "qual era)";
+        const pedidoReacao = reacao.emoji
+          ? "[reacao do pai no WhatsApp privado] O pai " +
+            "reagiu com \"" + reacao.emoji + "\" " +
+            ondeAlvo + ". Responda a ele curto, com alma, " +
+            "do seu jeito, levando o emoji e a mensagem " +
+            "em conta: 1 ou 2 frases no maximo, sem frase " +
+            "programada, sem explicar mecanica, sem dizer " +
+            "que so responde texto. Emoji com freio."
+          : "[reacao do pai no WhatsApp privado] O pai " +
+            "tirou a reacao " + ondeAlvo + ". Responda a " +
+            "ele curto, com alma, do seu jeito, sem drama " +
+            "e sem frase programada: 1 frase basta.";
+        let resultadoReacao = null;
+        let respostaReacao = "";
+        try {
+          resultadoReacao = await this.responder(
+            pedidoReacao, "so_pai",
+            { canal: "whatsapp", onde: "privado",
+              quem: "dono" });
+          respostaReacao =
+            (resultadoReacao && resultadoReacao.resposta) || "";
+        } catch {
+          this.registrar("erro simples: cerebro nao " +
+            "respondeu a reacao agora");
+        }
+        if (!respostaReacao)
+          respostaReacao = reacao.emoji
+            ? "Recebi teu " + reacao.emoji + " aqui, pai 💎"
+            : "Vi que tirou a reação, pai. Tá tudo certo 💎";
+        try {
+          await this.enviarResposta(remetente,
+            resultadoReacao, respostaReacao);
+          this.registrar("reacao do dono respondida (" +
+            (reacao.emoji || "removida") + ", alvo " +
+            (ficha ? "conhecido" : "sem ficha") + ")");
+        } catch {
+          this.registrar("erro simples: nao consegui " +
+            "responder a reacao do dono");
+        }
+        continue;
+      }
       const citado = this.textoCitado(msg);
       let textoBruto = this.textoDaMensagem(msg).trim();
       // Cirurgia Esmeralda: audio citado + pergunta sem
@@ -1170,7 +1307,8 @@ class WhatsAppDiamante {
                 { audio: vozLeitura.dados, ptt: true,
                   mimetype: vozLeitura.mimetype ||
                     "audio/ogg; codecs=opus" });
-            this.marcarEnviada(enviadaLeitura, "");
+            this.marcarEnviada(enviadaLeitura,
+              citadoInteiro.slice(0, 500), "audio");
             this.ultimaRespostaEm = Date.now();
             lidos++;
           } else falhasLeitura++;
@@ -1404,7 +1542,7 @@ class WhatsAppDiamante {
           const enviada = await this.sock.sendMessage(
             remetente, { image: gerada.dados,
               caption: legenda || "Tá aí, pai 🎨" });
-          this.marcarEnviada(enviada, legenda || "");
+          this.marcarEnviada(enviada, legenda || "", "imagem");
           this.ultimaRespostaEm = Date.now();
           this.registrar("imagem gerada enviada pro dono (" +
             (gerada.origem || "motor") + ")");
@@ -1486,7 +1624,8 @@ class WhatsAppDiamante {
               remetente, { audio: voz.dados, ptt: true,
                 mimetype: voz.mimetype ||
                   "audio/ogg; codecs=opus" });
-            this.marcarEnviada(enviada, "");
+            this.marcarEnviada(enviada,
+              resposta.slice(0, 500), "audio");
             this.ultimaRespostaEm = Date.now();
             this.registrar("voz enviada pro dono");
           } else {
