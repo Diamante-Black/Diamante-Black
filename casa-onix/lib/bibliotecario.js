@@ -1214,3 +1214,47 @@ async function testarBibliotecarioGemini() {
 module.exports = { ...module.exports, motivoGemini,
   chamarGeminiComChave, chamarGemini,
   testarBibliotecarioGemini };
+
+// Teste com mais paciencia (2026-12-30, ao vivo): a
+// primeira chave estourou 30s sem responder. Teste
+// espera 60s e, se demorar demais, tenta mais uma vez
+// antes de dizer erro. So acrescentando.
+async function testarBibliotecarioGemini() {
+  const [primeira, segunda] = chavesGemini();
+  const testarUma = async (info) => {
+    let r = await chamarGeminiComChave(
+      "Responda apenas: ok", 60000, info);
+    if (!r.ok && !r.codigo && !r.sem_chave)
+      r = await chamarGeminiComChave(
+        "Responda apenas: ok", 60000, info);
+    return r.ok
+      ? { ok: true, qual: info.qual, variavel: info.variavel,
+          modelo: r.modelo, codigo: 200,
+          recado: info.qual + " chave (" + info.variavel +
+            ") respondeu de verdade, modelo " + r.modelo }
+      : { ok: false, qual: info.qual, variavel: info.variavel,
+          sem_chave: Boolean(r.sem_chave),
+          status: r.status || null, codigo: r.codigo || null,
+          motivo: r.motivo || r.recado, recado: r.recado };
+  };
+  const resultadoPrimeira = await testarUma(primeira);
+  const resultadoSegunda = await testarUma(segunda);
+  const algumaOk = resultadoPrimeira.ok || resultadoSegunda.ok;
+  return { ok: algumaOk,
+    sem_chave: resultadoPrimeira.sem_chave &&
+      resultadoSegunda.sem_chave,
+    modelo: algumaOk
+      ? (resultadoPrimeira.modelo || resultadoSegunda.modelo)
+      : null,
+    primeira: resultadoPrimeira, segunda: resultadoSegunda,
+    recado: "primeira chave: " +
+      (resultadoPrimeira.ok ? "ok"
+        : resultadoPrimeira.sem_chave ? "sem chave"
+        : "erro " + (resultadoPrimeira.codigo || "tempo")) +
+      "; segunda chave: " +
+      (resultadoSegunda.ok ? "ok"
+        : resultadoSegunda.sem_chave ? "sem chave"
+        : "erro " + (resultadoSegunda.codigo || "tempo")) };
+}
+module.exports = { ...module.exports,
+  testarBibliotecarioGemini };
