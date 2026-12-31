@@ -87,7 +87,7 @@ servidor.listen(0, async () => {
     "so_pai", { canal: "whatsapp", onde: "privado" });
   confere("zap pagina 5 sem marca nao inventa",
     rPagina && !rPagina.imagem &&
-    /não vou fingir|não sei a página|Reenvia|reenvia/i
+    /não vou fingir|não sei a página|procurei|não achei/i
       .test(rPagina.resposta));
 
   // Rotas: 401 sem chave.

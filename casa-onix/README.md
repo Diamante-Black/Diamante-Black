@@ -1078,3 +1078,23 @@ era feio; painel novo estilo robo indexador, limpo.
   polling de 2s e aba persistente intactos.
 - Linhas: tela 1099->1206, teste novo
   teste-painel-neon.js com 60 linhas, prova 13/13.
+
+## Espera do 429 = 1 minuto (2026-12-30)
+Pedido do pai: baixar a espera depois do limite da
+Gemini. lib/rag.js: pausaAte e fila de fundo agora
+60 * 1000 (antes 5 min, crescente ate 15); texto
+"pausa de 1 minuto". Se o limite for do dia, 1 min
+nao resolve e junta mais erros 429 — aviso dado.
+Teste novo teste-espera-429-um-minuto.js.
+
+## Página de livro antigo + tempo certo (2026-12-30, noite)
+
+Livro antigo sem página marcada não responde mais programado
+nem pede reenvio: as páginas foram guardadas juntadas com
+separador, na ordem; juntando os pedaços e cortando no
+separador, a página volta exata do guardado (provado nos
+PDFs reais: Pequeno Príncipe pág. 5 = jibóias, Dom Quixote
+pág. 5 = Quijana). Tempo certo: primeiro a bibliotecária
+acha, depois o RAG entrega, por último o Diamante Black
+responde — busca esperada em fila (await), nunca junto com
+o cérebro, no chat e no WhatsApp.

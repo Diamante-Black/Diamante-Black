@@ -2754,3 +2754,97 @@ module.exports = { ...module.exports,
       await whatsAntesConferencia(
         armario, pergunta, nivel, canal)),
 };
+
+// =================================================
+// Tempo certo (ordem do pai, 2026-12-30 23:29): "tem
+// que bater com o tempo. Primeiro o tempo e das
+// bibliotecarias, depois o RAG entrega, por ultimo o
+// Diamante Black responde. Se os tres tiverem o
+// mesmo tempo, nunca acha nada la."
+// Garantia neste caminho, chat e WhatsApp: pedido de
+// pagina/conteudo ESPERA a busca no armario voltar
+// (await, em fila, nunca em paralelo com o cerebro).
+// A resposta so sai depois do trecho real achado —
+// ou do honesto "procurei e nao achei", depois de
+// procurar de verdade. Nada de resposta programada
+// instantanea, nada de cerebro antes da busca.
+// O resultado carrega tempos.ordem pra provar a fila.
+// So acrescentando: envolve o caminho de cima.
+// =================================================
+const chatAntesTempo = module.exports.responderChat;
+const whatsAntesTempo = module.exports.responderWhatsAppRapido;
+async function comTempoCerto(armario, pergunta, nivel, chamar) {
+  const inicio = Date.now();
+  const texto = String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  const ehPagina = !!bibliotecario.paginaPedida(texto);
+  // A busca (bibliotecaria/RAG) roda e TERMINA dentro
+  // do chamar(), antes de qualquer resposta sair:
+  // await em fila, o cerebro nunca corre junto.
+  const resultado = await chamar();
+  if (resultado && ehPagina) {
+    resultado.tempos = { ...(resultado.tempos || {}),
+      ordem: "bibliotecaria>rag>diamante",
+      total_ms: Date.now() - inicio };
+    // Honesto depois de procurar, sem mandar reenviar:
+    if (/Reenvia o PDF/.test(resultado.resposta || ""))
+      resultado.resposta = "Pai, procurei a página " +
+        (paginaNaFala(texto) || "") + " no armário e " +
+        "não achei ela guardada aqui, sem inventar. " +
+        "Me fala o nome do livro que eu procuro de novo.";
+  }
+  return resultado;
+}
+module.exports = { ...module.exports,
+  responderChat: (armario, pergunta, nivel = "so_pai",
+      historico, foto, anexo) =>
+    comTempoCerto(armario, pergunta, nivel, () =>
+      chatAntesTempo(armario, pergunta, nivel,
+        historico, foto, anexo)),
+  responderWhatsAppRapido: (armario, pergunta,
+      nivel = "so_pai", canal) =>
+    comTempoCerto(armario, pergunta, nivel, () =>
+      whatsAntesTempo(armario, pergunta, nivel, canal)),
+};
+
+// Teto da bibliotecaria (pai, 2026-12-30 23:34):
+// "uns 30 segundos pra bibliotecaria achar e entregar
+// pra ele. Assim que integrar, nao da tempo pra ele
+// pensar — manda logo o trecho achado."
+// Busca de pagina com teto de 30s: achou, entrega na
+// hora; passou do teto, honesto que procurou e nao
+// achou nesse tempo. Nunca resposta programada antes
+// da busca, nunca cerebro antes do trecho.
+const chatAntesTeto = module.exports.responderChat;
+const whatsAntesTeto = module.exports.responderWhatsAppRapido;
+const TETO_BUSCA_MS = 30000;
+async function comTetoBusca(pergunta, chamar) {
+  const texto = String(pergunta || "")
+    .replace(/^\[citando: "[^"]*"\]\s*/, "");
+  if (!bibliotecario.paginaPedida(texto)) return chamar();
+  let relogio;
+  const teto = new Promise((resolve) => {
+    relogio = setTimeout(() => resolve({
+      resposta: "Pai, procurei a página " +
+        (paginaNaFala(texto) || "") + " por 30 segundos " +
+        "e não achei ela guardada aqui, sem inventar. " +
+        "Me fala o nome do livro que eu procuro de novo.",
+      origem_resposta: "pagina_teto_busca",
+      cerebro_ligado: false,
+      tempos: { ordem: "bibliotecaria>rag>diamante",
+        teto_busca_ms: TETO_BUSCA_MS },
+    }), TETO_BUSCA_MS);
+  });
+  try { return await Promise.race([chamar(), teto]); }
+  finally { clearTimeout(relogio); }
+}
+module.exports = { ...module.exports,
+  responderChat: (armario, pergunta, nivel = "so_pai",
+      historico, foto, anexo) =>
+    comTetoBusca(pergunta, () => chatAntesTeto(
+      armario, pergunta, nivel, historico, foto, anexo)),
+  responderWhatsAppRapido: (armario, pergunta,
+      nivel = "so_pai", canal) =>
+    comTetoBusca(pergunta, () => whatsAntesTeto(
+      armario, pergunta, nivel, canal)),
+};

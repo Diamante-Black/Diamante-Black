@@ -1378,3 +1378,79 @@ async function testarBibliotecarioGemini() {
 }
 module.exports = { ...module.exports, reservaRotasGemini,
   testarBibliotecarioGemini };
+
+// =================================================
+// Pagina de livro antigo SEM reenvio (prova do pai,
+// 2026-12-30 23:27): ele pediu pagina 5 no WhatsApp e
+// veio resposta programada "entrou antes da marca,
+// reenvia o PDF", sem puxar conteudo nenhum. Furo:
+// o livro antigo guardou as paginas JUNTADAS com
+// "\n\n" entre elas e fatiadas em pedacos de 2000 na
+// ordem do livro. Juntando os pedacos na ordem e
+// cortando no "\n\n", as paginas voltam EXATAS —
+// conferido nos PDFs reais do pai: Pequeno Principe
+// 70 segmentos, pagina 5 identica a do PDF (jiboias);
+// Dom Quixote 1543 segmentos, pagina 5 identica
+// (Quijana). Entao nada de resposta programada nem
+// reenvio: recupera a pagina do que ja esta guardado
+// e entrega o trecho real. Pagina alem do total:
+// honesto com o total recuperado. So acrescentando:
+// o responderPagina de cima fica, este envolve ele.
+// =================================================
+const responderPaginaSemRecuperar = responderPagina;
+async function recuperarPaginasGuardadas(armario, doc) {
+  const pedacos = [];
+  await armario.paraCadaPedaco((pedaco) => {
+    if (pedaco.documento_id === doc.id) pedacos.push(pedaco);
+  });
+  pedacos.sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+  if (!pedacos.length) return [];
+  const inteiro = pedacos.map((p) => p.texto || "").join("");
+  const segmentos = inteiro.split(/\n\n+/).filter((s) => s.trim());
+  // Livro de verdade tem muitas paginas; texto curto com
+  // paragrafos nao vira "pagina" inventada.
+  return segmentos.length >= 10 ? segmentos : [];
+}
+async function responderPaginaRecuperando(armario, pergunta,
+    nivel = "so_pai") {
+  const resultado = await responderPaginaSemRecuperar(
+    armario, pergunta, nivel);
+  if (!resultado ||
+      !/entrou antes da marca de página/.test(resultado.resposta || ""))
+    return resultado;
+  const pedido = paginaPedida(pergunta);
+  if (!pedido) return resultado;
+  const docs = await armario.documentosPorNivel(nivel);
+  const doc = docs.find((d) =>
+    nomeBonito(d.titulo) === resultado.livro_pedido) ||
+    docs.find((d) => chaveTitulo(nomeBonito(d.titulo)) ===
+      chaveTitulo(resultado.livro_pedido || ""));
+  if (!doc) return resultado;
+  const paginas = await recuperarPaginasGuardadas(armario, doc);
+  if (!paginas.length) return resultado;
+  const totalPaginas = paginas.length;
+  // Marca na ficha que as paginas foram recuperadas do
+  // guardado (sem reenvio do pai); pedaco nao muda.
+  if (typeof armario.atualizarDocumento === "function")
+    await armario.atualizarDocumento(doc.id, {
+      total_paginas: totalPaginas,
+      paginas_recuperadas: true,
+    }).catch(() => {});
+  if (pedido.pagina > totalPaginas)
+    return { ...resultado, total_paginas: totalPaginas,
+      resposta: "Pai, " + resultado.livro_pedido + " tem " +
+        totalPaginas + " páginas no que tá guardado " +
+        "aqui — página " + pedido.pagina + " não " +
+        "existe nele. Pede uma até " + totalPaginas +
+        " que eu mando." };
+  return { ...resultado,
+    pedacos_usados: 1,
+    total_paginas: totalPaginas,
+    pagina_recuperada: true,
+    resposta: "📚 " + resultado.livro_pedido + " — página " +
+      pedido.pagina + " de " + totalPaginas + ", pai:\n\n" +
+      trechoDaPagina(paginas[pedido.pagina - 1], pedido) };
+}
+module.exports = { ...module.exports,
+  responderPagina: responderPaginaRecuperando,
+  recuperarPaginasGuardadas };
