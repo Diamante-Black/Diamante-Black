@@ -144,6 +144,14 @@ servidor.listen(0, async () => {
   const tela = await (await fetch(base + "/")).text();
   confere("tela tem botao Varrer biblioteca",
     tela.includes("Varrer biblioteca"));
+  confere("quantidade de arquivos na situacao",
+    situacao.arquivos >= 1);
+  confere("progresso persistido fora da memoria",
+    Boolean(armario.biblioteca_varredura) &&
+    armario.biblioteca_varredura.fim);
+  confere("tela mostra arquivos e progresso ao vivo",
+    tela.includes("Arquivos lá dentro") &&
+    tela.includes("Varrendo agora"));
   confere("tela mostra cotas",
     tela.includes("Cotas das Gemini") &&
     tela.includes("chamadas nossas hoje"));

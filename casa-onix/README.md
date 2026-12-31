@@ -1012,3 +1012,12 @@ Gemini varrer e mostre as cotas delas".
   2680->2756, armario 811->832, tela 986->1039,
   teste novo 154 linhas. Prova nova 16/16 (Gemini
   falsa); 45 suites verdes no total.
+- Detalhe do pai na mesma etapa: tela mostra
+  quantidade de arquivos la dentro por linha, progresso
+  ao vivo (varrendo agora, quanto ja varreu, finalizou)
+  atualizando sozinha a cada 2s, progresso persistido
+  no Mongo (biblioteca_varredura) sobrevivendo a
+  reinicio; ja varrido fica salvo (vetor/descricao) e
+  proxima varredura so pega novo/faltante. rag
+  565->653, tela 1039->1043, teste 154->162 linhas,
+  prova 19/19, 45 suites verdes.

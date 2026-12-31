@@ -409,10 +409,14 @@ function mostrarBiblioteca(d){
   const texto=document.getElementById('biblioteca-texto');
   const v=d.varredura||{};
   const linhas=[
-    v.rodando?'🔍 Varrendo agora, em lotes...':
-      v.fim?'🔍 Última varredura: '+v.pedacos_varridos+
-        ' pedaço(s) e '+v.midias_varridas+' mídia(s)':
+    v.rodando?'🔍 Varrendo agora... já varreu '+
+        (v.pedacos_varridos||0)+' pedaço(s) e '+
+        (v.midias_varridas||0)+' mídia(s) nesta varredura':
+      v.fim?'✅ Varredura finalizada: '+v.pedacos_varridos+
+        ' pedaço(s) e '+v.midias_varridas+
+        ' mídia(s) (salvo; próxima só pega o novo)':
         '🔍 Varredura ainda não rodou pelo botão.',
+    '📁 Arquivos lá dentro: '+(d.arquivos??'?'),
     '🧩 Pedaços prontos: '+d.pedacos[0]+' de '+d.pedacos[1]+
       ' (faltam '+((d.faltam||{}).pedacos??(d.pedacos[1]-d.pedacos[0]))+')',
     '🖼️ Imagens descritas: '+d.imagens[0]+' de '+d.imagens[1]+
@@ -465,8 +469,8 @@ async function varrerBiblioteca(){
   try{
     let d=await chamarBiblioteca('/biblioteca/varrer','POST');
     // Acompanha sozinho ate terminar (teto de ~3 min).
-    for(let i=0;d&&d.varredura&&d.varredura.rodando&&i<36;i++){
-      await new Promise(r=>setTimeout(r,5000));
+    for(let i=0;d&&d.varredura&&d.varredura.rodando&&i<90;i++){
+      await new Promise(r=>setTimeout(r,2000));
       d=await chamarBiblioteca('/biblioteca/status','GET');
     }
     if(d&&d.varredura&&d.varredura.rodando)

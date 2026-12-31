@@ -476,6 +476,7 @@ async function varrer(armario, opcoes = {}) {
       if (!quantos) break;
       estadoVarredura.lotes++;
       estadoVarredura.pedacos_varridos += quantos;
+      await persistirVarredura(armario);
       if (quantos < LOTE) break;
     }
     for (let m = 0; m < maxMidias; m++) {
@@ -486,6 +487,7 @@ async function varrer(armario, opcoes = {}) {
         (depois.videos[0] - antes.videos[0]);
       if (!feitas) break;
       estadoVarredura.midias_varridas += feitas;
+      await persistirVarredura(armario);
     }
     estado.ultimoErro = null;
   } catch (erro) {
@@ -563,3 +565,89 @@ async function organizarComContador(armario) {
 }
 module.exports = { ...module.exports,
   organizar: organizarComContador };
+
+// =================================================
+// Progresso ao vivo + persistido (detalhe do pai,
+// 2026-12-30): ele quer ver a QUANTIDADE de arquivos la
+// dentro, ver na hora que esta varrendo e quanto ja
+// varreu / se finalizou ("nao ficar no cego"), e a
+// varredura salva automatico o ja varrido pra proxima
+// so pegar o novo/faltante (vetor/descricao ja gravados
+// no Mongo sao essa memoria; pendentes() pula eles).
+// Progresso da varredura tambem grava no Mongo
+// (biblioteca_varredura), sobrevivendo a reinicio.
+// =================================================
+async function persistirVarredura(armario) {
+  try {
+    if (armario.db)
+      await armario.col("biblioteca_varredura").updateOne(
+        { _id: "atual" },
+        { $set: { ...estadoVarredura } }, { upsert: true });
+    else armario.biblioteca_varredura = { ...estadoVarredura };
+  } catch { /* progresso nunca derruba a varredura */ }
+}
+async function carregarVarredura(armario) {
+  try {
+    const salvo = armario.db
+      ? await armario.col("biblioteca_varredura")
+          .findOne({ _id: "atual" })
+      : armario.biblioteca_varredura;
+    if (salvo && !estadoVarredura.rodando &&
+        (!estadoVarredura.fim ||
+          String(salvo.fim || "") > String(estadoVarredura.fim))) {
+      const { _id, ...resto } = salvo;
+      Object.assign(estadoVarredura, resto,
+        { rodando: false });
+    }
+  } catch { /* sem progresso salvo, segue o da memoria */ }
+}
+const varrerOriginal = varrer;
+async function varrerPersistido(armario, opcoes) {
+  armarioAtual = armario;
+  await carregarVarredura(armario);
+  const resultado = await varrerOriginal(armario, opcoes);
+  await persistirVarredura(armario);
+  return resultado;
+}
+// Redefinicao vence: situacao ganha quantidade de
+// arquivos/documentos e progresso persistido.
+async function situacao(armario) {
+  armarioAtual = armario;
+  await carregarVarredura(armario);
+  const base = await situacaoBase(armario);
+  const usos = await usoDeHoje(armario);
+  const infos = chavesInfo();
+  const nomes = ["primeira", "segunda", "terceira"];
+  const cotas = [0, 1].map((i) => {
+    const uso = usos.find((u) => u.chave_indice === i) || {};
+    return {
+      qual: nomes[i],
+      variavel: infos[i] ? infos[i].nome : null,
+      tem_chave: Boolean(infos[i]),
+      chamadas_hoje: uso.chamadas || 0,
+      erros_hoje: uso.erros || 0,
+      ultimo_codigo: uso.ultimo_codigo ?? null,
+      ultimo_modelo: uso.ultimo_modelo || null,
+      ultimo_429: uso.ultimo_429 || null,
+    };
+  });
+  const arquivos = armario.db
+    ? await armario.col("documentos").countDocuments()
+    : (armario.documentos || []).length;
+  return {
+    ...base,
+    arquivos,
+    faltam: {
+      pedacos: base.pedacos[1] - base.pedacos[0],
+      imagens: base.imagens[1] - base.imagens[0],
+      videos: base.videos[1] - base.videos[0],
+    },
+    varredura: { ...estadoVarredura },
+    cotas,
+    cota_google: "A API gratis do Google nao mostra a cota " +
+      "restante; aqui vai so o que nossa casa contou hoje.",
+  };
+}
+module.exports = { ...module.exports,
+  varrer: varrerPersistido, situacao,
+  persistirVarredura, carregarVarredura };
