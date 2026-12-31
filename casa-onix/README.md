@@ -1021,3 +1021,33 @@ Gemini varrer e mostre as cotas delas".
   proxima varredura so pega novo/faltante. rag
   565->653, tela 1039->1043, teste 154->162 linhas,
   prova 19/19, 45 suites verdes.
+
+## Varredura em segundo plano + contagem ao vivo (2026-12-30)
+Ordem do pai depois do print 640 de 1841: "Nem saiu
+do lugar, outra demora, coloca pra processar em
+segundo plano" + tela contando em tempo real.
+- Fila de fundo (lib/rag.js): liga sozinha ao subir
+  se ha faltante, botao/organizar ligam a mesma fila,
+  relogio de 30s so religa se conteudo novo entrou.
+  Lote atras de lote (20 pedacos / 1 midia) ate acabar,
+  sem teto por toque; pausa de 2s entre lotes cedendo
+  a vez pro chat/WhatsApp; um lote pesado por vez.
+- 429: gemini() ja tenta a segunda chave; se as duas
+  limitam, pausa crescente (5, 10, 15 min) e retoma
+  sozinha. Progresso salvo no Mongo a cada lote
+  (biblioteca_varredura); ja varrido nao revarre.
+- Estado na tela por linha: varrendo / pausado por
+  limite (com hora de retomar) / pausado por erro /
+  finalizado, com arquivos, prontos/faltam e cotas.
+- Contagem ao vivo: tela busca /biblioteca/status a
+  cada 2s sempre que ha varredura andando, inclusive
+  ao abrir a tela/aba Arquivo no meio; sem teto de
+  3 minutos. Rota e fetch com cache no-store; numero
+  contado fresco no Mongo a cada leitura; linha
+  "Atualizado as HH:MM:SS (contando ao vivo)".
+- Linhas: rag 653->820, server 589->597, tela
+  1043->1085, teste novo teste-varredura-fundo.js
+  com 151 linhas.
+  Prova nova 15/15 (fundo sem novo toque, 429 pausa e
+  retoma, duas leituras com numero subindo, status
+  sem cache); suites antigas verdes.

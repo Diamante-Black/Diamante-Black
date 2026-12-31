@@ -115,7 +115,10 @@ function nivelPedido(req, informado, padraoAdmin = "so_pai") {
 
 function responder(res, codigo, objeto) {
   const corpo = JSON.stringify(objeto);
-  res.writeHead(codigo, { "content-type": "application/json; charset=utf-8" });
+  // Sem cache: numero de status/varredura e sempre o
+  // atual do Mongo, nunca copia velha do navegador.
+  res.writeHead(codigo, { "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store" });
   res.end(corpo);
 }
 function lerCorpo(req) {
@@ -555,9 +558,14 @@ if (require.main === module) {
       // Duas Gemini testadas uma vez ao subir; resultado
       // ok/erro de cada uma fica no /health, sem segredo.
       testarGeminiAoSubir().catch(() => {});
-      // Um passo de organizacao a cada 30 segundos
-      // (pacote do irmao); sem chave Gemini, nao faz nada.
-      setInterval(() => rag.organizar(armario), 30000);
+      // Varredura em segundo plano (ordem do pai,
+      // 2026-12-30): liga sozinha ao subir se ha
+      // faltante e anda lote atras de lote ate acabar,
+      // pausando no 429 e retomando sem ele tocar.
+      // O relogio de 30s so religa a fila se conteudo
+      // novo entrou depois de finalizada.
+      rag.iniciarFundo(armario);
+      setInterval(() => rag.iniciarFundo(armario), 30000);
     }))
     .catch((erro) => {
       console.error("banco nao ligou:", erro.message);

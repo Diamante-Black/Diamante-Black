@@ -425,6 +425,14 @@ function mostrarBiblioteca(d){
       ' (faltam '+((d.faltam||{}).videos??(d.videos[1]-d.videos[0]))+')',
     '',
     '🔑 Cotas das Gemini (o que dá pra saber de verdade):'];
+  const fundo=d.fundo||{};
+  const estadoFundo=v.estado_texto||fundo.estado_texto;
+  if(estadoFundo)linhas.splice(1,0,
+    estadoFundo==='varrendo'?'🟢 Segundo plano: varrendo sozinha, pode fechar a tela':
+    estadoFundo==='pausado_limite'?'🟡 Segundo plano: pausado por limite da Gemini (429), retoma sozinha'+(v.pausa_ate?' depois de '+new Date(v.pausa_ate).toLocaleTimeString('pt-BR'):''):
+    estadoFundo==='finalizado'?'✅ Segundo plano: finalizado, tudo varrido':
+    estadoFundo==='pausado_erro'?'🟡 Segundo plano: pausado por erro, tenta de novo sozinha':
+    '⚪ Segundo plano: '+estadoFundo);
   (d.cotas||[]).forEach((c,i)=>{
     const estado=(d.gemini_estado||[])[i];
     const diag=(d.gemini_diagnostico||[])[i]||{};
@@ -441,6 +449,7 @@ function mostrarBiblioteca(d){
     }
   });
   if(d.cota_google)linhas.push('ℹ️ '+d.cota_google);
+  linhas.push('🕐 Atualizado às '+new Date().toLocaleTimeString('pt-BR')+' (contando ao vivo)');
   if(v.parou_por)linhas.push('⏸️ '+v.parou_por);
   if(v.erro||d.erro)linhas.push('⚠️ '+(v.erro||d.erro));
   else if(!v.rodando)linhas.push('Ele continua sozinho, aos poucos.');
@@ -451,30 +460,57 @@ async function chamarBiblioteca(caminho,metodo){
     localStorage.getItem('chave-casa-onix')||'';
   const texto=document.getElementById('biblioteca-texto');
   if(!chave){texto.textContent='Cola e salva a chave primeiro';return null;}
-  const r=await fetch(caminho,{method:metodo,headers:{'x-onix-key':chave}});
+  const r=await fetch(caminho,{method:metodo,cache:'no-store',headers:{'x-onix-key':chave}});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(d.erro||'falhou');
   mostrarBiblioteca(d);
   return d;
 }
+// Contagem em tempo real (correcao do pai, 2026-12-30):
+// a tela busca o status de novo a cada 2 segundos
+// SEMPRE que houver varredura em andamento (varrendo ou
+// pausada por limite/erro), inclusive ao abrir a tela no
+// meio dela. Sem teto de 3 minutos: so para quando
+// finalizou e nao falta nada. Numeros vem frescos do
+// Mongo a cada leitura (cache no-store dos dois lados).
+let relogioBiblioteca=null;
+function bibliotecaAndando(d){
+  const v=(d&&d.varredura)||{};
+  const f=(d&&d.fundo)||{};
+  const estado=v.estado_texto||f.estado_texto;
+  return Boolean(v.rodando||f.rodando||
+    estado==='varrendo'||estado==='pausado_limite'||
+    estado==='pausado_erro');
+}
+async function verBibliotecaAgora(){
+  try{
+    const d=await chamarBiblioteca('/biblioteca/status','GET');
+    if(d&&!bibliotecaAndando(d)&&relogioBiblioteca){
+      clearInterval(relogioBiblioteca);
+      relogioBiblioteca=null;
+    }
+    return d;
+  }catch(erro){return null;}
+}
+function acompanharBiblioteca(){
+  if(relogioBiblioteca)return;
+  relogioBiblioteca=setInterval(verBibliotecaAgora,2000);
+  verBibliotecaAgora();
+}
 async function organizarBiblioteca(){
   const texto=document.getElementById('biblioteca-texto');
   texto.textContent='Vendo...';
-  try{await chamarBiblioteca('/biblioteca/organizar','POST');}
-  catch(erro){texto.textContent='Falha honesta: '+erro.message;}
+  try{
+    await chamarBiblioteca('/biblioteca/organizar','POST');
+    acompanharBiblioteca();
+  }catch(erro){texto.textContent='Falha honesta: '+erro.message;}
 }
 async function varrerBiblioteca(){
   const texto=document.getElementById('biblioteca-texto');
-  texto.textContent='🔍 Começando a varredura...';
+  texto.textContent='🔍 Começando a varredura em segundo plano...';
   try{
-    let d=await chamarBiblioteca('/biblioteca/varrer','POST');
-    // Acompanha sozinho ate terminar (teto de ~3 min).
-    for(let i=0;d&&d.varredura&&d.varredura.rodando&&i<90;i++){
-      await new Promise(r=>setTimeout(r,2000));
-      d=await chamarBiblioteca('/biblioteca/status','GET');
-    }
-    if(d&&d.varredura&&d.varredura.rodando)
-      texto.textContent+='\n⏳ Ainda varrendo; toca em Organizar pra ver de novo.';
+    await chamarBiblioteca('/biblioteca/varrer','POST');
+    acompanharBiblioteca();
   }catch(erro){texto.textContent='Falha honesta: '+erro.message;}
 }
 async function limparHistorico(){
@@ -726,12 +762,18 @@ function trocarAba(nome){
     sec.style.display=(abas.includes('sempre')||abas.includes(nome))?'block':'none';
   });
   if(nome==='whatsapp')verWhats();
+  // Abriu a aba Arquivo no meio da varredura: ja entra
+  // contando ao vivo, sem precisar tocar em botao.
+  if(nome==='arquivo'&&typeof acompanharBiblioteca==='function')
+    acompanharBiblioteca();
 }
 function mostrarPainel(){
   document.getElementById('entrada').style.display='none';
   document.getElementById('painel').style.display='block';
   trocarAba('chat');
   if(typeof verWhats==='function')verWhats();
+  if(typeof acompanharBiblioteca==='function')
+    acompanharBiblioteca();
 }
 function mostrarEntrada(recado){
   document.getElementById('painel').style.display='none';

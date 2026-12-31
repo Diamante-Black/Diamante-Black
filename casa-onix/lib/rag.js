@@ -651,3 +651,170 @@ async function situacao(armario) {
 module.exports = { ...module.exports,
   varrer: varrerPersistido, situacao,
   persistirVarredura, carregarVarredura };
+
+// =================================================
+// Varredura em SEGUNDO PLANO de verdade (ordem do pai,
+// 2026-12-30, depois do print 640 de 1841: "Nem saiu do
+// lugar, outra demora, coloca pra processar em segundo
+// plano"). Antes: botao tinha teto por toque e a
+// organizacao de 30s fazia um lote so. Agora a fila de
+// fundo anda lote atras de lote ate acabar: tocou uma
+// vez (ou a casa subiu com faltante) e ela continua
+// sozinha, sem o pai tocar nem esperar na tela.
+// Cuidados: um lote por vez (trava estado.rodando),
+// pausa entre lotes cedendo a vez pro chat/WhatsApp,
+// 429 pausa com espera crescente e retoma sozinha
+// (gemini() ja tenta a segunda chave antes), progresso
+// salvo no Mongo a cada lote e ja varrido nao revarre
+// (pendentes() pula vetor/descricao gravados).
+// =================================================
+let fundoRodando = false;
+let fundoParar = false;
+let fundoPromessa = null;
+const dormirFundo = (ms) =>
+  new Promise((r) => setTimeout(r, ms));
+async function marcarEstadoFundo(armario, texto, extra = {}) {
+  estadoVarredura.modo = "segundo_plano";
+  estadoVarredura.estado_texto = texto;
+  estadoVarredura.atualizado = new Date().toISOString();
+  Object.assign(estadoVarredura, extra);
+  await persistirVarredura(armario);
+}
+async function filaFundo(armario, opcoes = {}) {
+  armarioAtual = armario;
+  if (fundoRodando) return { rodando: true, ja_estava: true,
+    varredura: { ...estadoVarredura } };
+  if (!ligado()) {
+    await marcarEstadoFundo(armario, "parado",
+      { rodando: false, erro: "sem chave Gemini no Render" });
+    return { rodando: false, varredura: { ...estadoVarredura } };
+  }
+  fundoRodando = true;
+  fundoParar = false;
+  await carregarVarredura(armario);
+  const pausaLote = opcoes.pausaLoteMs ?? 2000;
+  const pausa429Base = opcoes.pausa429Ms ?? 5 * 60 * 1000;
+  let limitesSeguidos = 0;
+  estadoVarredura.rodando = true;
+  estado.rodando = true;
+  estadoVarredura.inicio = new Date().toISOString();
+  estadoVarredura.fim = null;
+  estadoVarredura.lotes = 0;
+  estadoVarredura.pedacos_varridos = 0;
+  estadoVarredura.midias_varridas = 0;
+  estadoVarredura.erro = null;
+  estadoVarredura.parou_por = null;
+  await marcarEstadoFundo(armario, "varrendo",
+    { pausa_ate: null });
+  try {
+    while (!fundoParar) {
+      const uso = await armario.usoBanco();
+      if (uso.porcento >= 85) {
+        await marcarEstadoFundo(armario, "pausado_erro", {
+          parou_por: "Mongo em " + uso.porcento +
+            "%: pausei a varredura de fundo" });
+        break;
+      }
+      const espera = estado.pausaAte - Date.now();
+      if (espera > 0) {
+        await marcarEstadoFundo(armario, "pausado_limite", {
+          pausa_ate: new Date(estado.pausaAte).toISOString(),
+          parou_por: "limite da Gemini (429): esperando " +
+            "pra retomar sozinha" });
+        await dormirFundo(Math.min(espera, 30000));
+        continue;
+      }
+      try {
+        const quantos = await organizarPedacos(armario);
+        if (quantos) {
+          limitesSeguidos = 0;
+          estadoVarredura.lotes++;
+          estadoVarredura.pedacos_varridos += quantos;
+          estado.ultimoErro = null;
+          await marcarEstadoFundo(armario, "varrendo",
+            { pausa_ate: null, parou_por: null });
+          await new Promise((r) => setImmediate(r));
+          if (pausaLote) await dormirFundo(pausaLote);
+          continue;
+        }
+        const antes = await situacaoBase(armario);
+        await organizarMidia(armario);
+        const depois = await situacaoBase(armario);
+        const feitas = (depois.imagens[0] - antes.imagens[0]) +
+          (depois.videos[0] - antes.videos[0]);
+        if (feitas) {
+          limitesSeguidos = 0;
+          estadoVarredura.midias_varridas += feitas;
+          await marcarEstadoFundo(armario, "varrendo",
+            { pausa_ate: null, parou_por: null });
+          await new Promise((r) => setImmediate(r));
+          if (pausaLote) await dormirFundo(pausaLote);
+          continue;
+        }
+        await marcarEstadoFundo(armario, "finalizado",
+          { pausa_ate: null, parou_por: null, erro: null });
+        break;
+      } catch (erro) {
+        estadoVarredura.erro = erro.message;
+        estado.ultimoErro = erro.message;
+        if (erro.status === 429) {
+          limitesSeguidos++;
+          const pausa = Math.min(
+            pausa429Base * limitesSeguidos, 15 * 60 * 1000);
+          estado.pausaAte = Date.now() + pausa;
+          await marcarEstadoFundo(armario, "pausado_limite", {
+            pausa_ate: new Date(estado.pausaAte).toISOString(),
+            parou_por: "limite da Gemini (429) nas duas " +
+              "chaves: pausa e retomo sozinha" });
+          continue;
+        }
+        await marcarEstadoFundo(armario, "pausado_erro", {
+          parou_por: "erro na varredura: " + erro.message +
+            " (tento de novo sozinha)" });
+        await dormirFundo(opcoes.pausaErroMs ?? 15000);
+      }
+    }
+    if (fundoParar)
+      await marcarEstadoFundo(armario, "parado", {});
+  } finally {
+    fundoRodando = false;
+    estadoVarredura.rodando = false;
+    estado.rodando = false;
+    estadoVarredura.fim = new Date().toISOString();
+    await persistirVarredura(armario);
+  }
+  return { rodando: false, varredura: { ...estadoVarredura } };
+}
+// Liga a fila e volta na hora: quem chamou (subida da
+// casa, botao, relogio de 30s) nao fica esperando.
+function iniciarFundo(armario, opcoes = {}) {
+  armarioAtual = armario;
+  if (!fundoRodando)
+    fundoPromessa = filaFundo(armario, opcoes)
+      .catch(() => {});
+  return { rodando: true, segundo_plano: true,
+    varredura: { ...estadoVarredura } };
+}
+function pararFundo() { fundoParar = true; }
+const aguardarFundo = () => fundoPromessa;
+// Botao e organizar agora ligam a MESMA fila de fundo
+// ate acabar (sem teto por toque). A rota chama sem
+// esperar; quem espera aqui recebe o resultado final.
+async function varrerFundo(armario, opcoes = {}) {
+  iniciarFundo(armario, opcoes);
+  await aguardarFundo();
+  return { rodando: false, varredura: { ...estadoVarredura } };
+}
+const situacaoAntesFundo = module.exports.situacao;
+async function situacaoFundo(armario) {
+  const base = await situacaoAntesFundo(armario);
+  return { ...base,
+    fundo: { rodando: fundoRodando,
+      estado_texto: estadoVarredura.estado_texto || null,
+      modo: estadoVarredura.modo || null,
+      pausa_ate: estadoVarredura.pausa_ate || null } };
+}
+module.exports = { ...module.exports,
+  varrer: varrerFundo, organizar: varrerFundo,
+  situacao: situacaoFundo, iniciarFundo, pararFundo,
+  aguardarFundo, filaFundo };
