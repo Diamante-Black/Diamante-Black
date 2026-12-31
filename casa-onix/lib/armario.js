@@ -1115,3 +1115,60 @@ Armario.prototype.usoBanco = async function (incluirUltimos) {
   }
 };
 module.exports = { ...module.exports, INDICES_ARMARIO };
+
+// Marcador em paralelo (prova ao vivo 2026-12-31:
+// collStats sozinho nao bastou, /memoria continuou
+// ~2,4s porque eram 13 idas ao Atlas em fila).
+// Agora as colecoes consultam juntas. Mesmo formato.
+const usoBancoEmFila = Armario.prototype.usoBanco;
+Armario.prototype.usoBanco = async function (incluirUltimos) {
+  if (!this.db) return usoBancoEmFila.call(this, incluirUltimos);
+  try {
+    const limite = (Number(process.env.MONGODB_LIMITE_MB) || 512) *
+      1024 * 1024;
+    const semana = new Date(Date.now() - 7 * 86400000)
+      .toISOString();
+    const [itens, s, livros] = await Promise.all([
+      Promise.all(COLECOES_MARCADOR.map(
+        async ([nome, , campoData]) => {
+          const [stats, naSemana, recentes] =
+            await Promise.all([
+              this.db.command({ collStats: nome }),
+              campoData
+                ? this.col(nome).countDocuments(
+                    { [campoData]: { $gte: semana } })
+                : Promise.resolve(null),
+              incluirUltimos && campoData &&
+                  nome !== "conversas_chat" &&
+                  nome !== "regras"
+                ? this.col(nome).find({})
+                    .project({ _id: 0, titulo: 1,
+                      data_entrada: 1 })
+                    .sort({ _id: -1 }).limit(10).toArray()
+                : Promise.resolve([]),
+            ]);
+          return { item: { nome,
+              quantidade: stats.count || 0,
+              bytes: stats.size || 0,
+              na_semana: naSemana },
+            ultimos: recentes.map((d) => ({
+              tipo: nome, titulo: d.titulo,
+              data: d.data_entrada })) };
+        })),
+      this.db.command({ dbStats: 1 }),
+      this.contarLivrosMarcador(),
+    ]);
+    const usado = s.dataSize + s.indexSize;
+    const saida = { modo: this.modo, usado, limite,
+      porcento: Math.round(usado / limite * 1000) / 10,
+      itens: itens.map((i) => i.item), livros };
+    if (incluirUltimos) saida.ultimos = itens
+      .flatMap((i) => i.ultimos)
+      .sort((a, b) =>
+        String(b.data).localeCompare(String(a.data)))
+      .slice(0, 10);
+    return saida;
+  } catch {
+    return usoBancoEmFila.call(this, incluirUltimos);
+  }
+};
