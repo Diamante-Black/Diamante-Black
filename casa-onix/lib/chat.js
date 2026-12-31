@@ -2916,3 +2916,172 @@ module.exports = { ...module.exports,
     return resultado;
   },
 };
+
+// =================================================
+// Foto nos 3 juntos (ordem do pai, 2026-12-31):
+// imagem igual audio e video -- duas Gemini + Casa
+// da Turquesa vendo a foto em corrida, quem
+// responder primeiro ganha. Casa so conta
+// confirmando foto_recebida; se ela ganhar, a
+// resposta dela e a final (como sempre foi). Se uma
+// Gemini ganhar, o que ela viu vai pra mesa e o
+// cerebro responde com alma; cerebro fora, resposta
+// honesta com o que foi visto de verdade. "Guarda
+// essa foto" continua pelo caminho de guardar.
+// So acrescentando: envolve os caminhos de cima.
+// =================================================
+async function responderFotoCorrida3(
+    armario, pergunta, nivel, historicoPassado, fotoBruta) {
+  const validacao = validarFoto(fotoBruta);
+  if (validacao && validacao.erro)
+    return { erro: validacao.erro };
+  const foto = validacao ? validacao.foto : null;
+  if (!foto) return null;
+  const texto = String(pergunta || "").trim().slice(0, 1000);
+  if (texto && SEGREDO.test(texto))
+    return { erro: "segredo nao vai no chat nem para o cerebro" };
+  let guardadas = [];
+  try { guardadas = await armario.historicoChat(nivel); }
+  catch { guardadas = []; }
+  const historico = guardadas.length
+    ? historicoParaCasa(guardadas) : historicoPassado;
+  let achados = [];
+  if (texto) {
+    try {
+      achados = (await armario.buscarInteiro(
+        texto, nivel, 6)).achados || [];
+    } catch { achados = []; }
+  }
+  const documentos = [...new Set(achados.map((a) => a.titulo))];
+  const trechos = achados.map((a) => ({
+    titulo: a.titulo, trecho: a.trecho,
+    ordem: a.ordem, nivel: a.nivel,
+  }));
+  const reserva = {
+    pedacos_usados: achados.length,
+    documentos_usados: documentos,
+    foto_enviada: true,
+  };
+  let resultado = null, falha = null;
+  try {
+    const visto = await rag.verFoto(foto, texto, {
+      nivel,
+      corpoCasa: {
+        mensagem: texto, nivel,
+        contexto_onix: trechos.slice(0, 6).map((t) => ({
+          titulo: t.titulo,
+          trecho: String(t.trecho || "").slice(0, 2000),
+          ordem: t.ordem, nivel: t.nivel || nivel,
+        })),
+        historico: historicoLimpo(historico),
+        foto,
+      },
+    });
+    if (visto && visto.origem === "casa" && visto.dados) {
+      resultado = respostaDoCerebro(visto.dados, reserva);
+      resultado.quem_viu = "casa";
+      resultado.foto_vista = true;
+    } else if (visto && visto.visto) {
+      const mensagem = (texto ||
+        "O que voce ve nessa foto?") +
+        "\n[foto que o pai mandou, vista de verdade] " +
+        "Visto: \"" + visto.visto.slice(0, 3000) + "\"" +
+        (visto.tom ? " Tom: " +
+          visto.tom.slice(0, 300) : "") +
+        (visto.contexto ? " Contexto: " +
+          visto.contexto.slice(0, 500) : "") +
+        "\nResponda ao pai no contexto, levando o tom " +
+        "em conta, sem repetir tudo que viu.";
+      try {
+        const dados = await chamarCerebroCasa(
+          mensagem, trechos, nivel, historico);
+        if (dados) {
+          resultado = respostaDoCerebro(dados, reserva);
+          // Quem viu foi a Gemini; a Casa respondeu com
+          // o visto na mesa, sem receber a foto.
+          resultado.foto_recebida = false;
+        }
+      } catch (erro) { falha = erro.message; }
+      if (!resultado) {
+        resultado = {
+          ...reserva, cerebro_ligado: false,
+          foto_recebida: false, pesquisa: null,
+          resposta: "Vi, pai: " + visto.visto +
+            (visto.tom ? " (" + visto.tom + ")" : ""),
+        };
+      }
+      resultado.quem_viu = "gemini";
+      resultado.foto_vista = true;
+    }
+  } catch (erro) { falha = erro.message; }
+  if (!resultado) {
+    const semNinguem = !process.env.CASA_TURQUESA_URL &&
+      !rag.ligado();
+    resultado = {
+      ...reserva, cerebro_ligado: false,
+      foto_recebida: false, foto_vista: false,
+      pesquisa: null,
+      resposta: (semNinguem
+        ? "Ainda sem cérebro ligado aqui, então não " +
+          "consigo ver a foto. "
+        : "Travei vendo essa foto e não vi nada, sem " +
+          "inventar" + (falha ? " (" + falha + ")" : "") +
+          ". ") +
+        "Manda de novo daqui a pouco" +
+        (achados.length
+          ? ", e estes são os trechos do armário sobre " +
+            "a pergunta:\n\n" +
+            achados.map((a, i) => (i + 1) + ". De " +
+              nomeBonito(a.titulo) + ": " +
+              a.trecho.replace(/\s+/g, " ").trim())
+              .join("\n\n")
+          : ".") + " 💎",
+    };
+  }
+  try {
+    const registro = await armario.registrarTrocaChat({
+      pergunta: "[foto] " + (texto || "O que voce ve nessa foto?"),
+      resposta: resultado.resposta, nivel,
+      origem: resultado.cerebro_ligado
+        ? "cerebro_casa" : "fallback_honesto",
+    });
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch (erro) {
+    resultado.historico_guardado = false;
+    resultado.historico_erro = erro.message;
+  }
+  return resultado;
+}
+const chatAntesCorridaFoto = module.exports.responderChat;
+const whatsAntesCorridaFoto =
+  module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: async (armario, pergunta,
+      nivel = "so_pai", historico, foto, anexo) => {
+    if (foto && !anexo &&
+        !ehPedidoGuardar(String(pergunta || ""))) {
+      const resultado = await responderFotoCorrida3(
+        armario, pergunta, nivel, historico, foto);
+      if (resultado) return conferirPaginaResultado(
+        armario, pergunta, nivel, resultado);
+    }
+    return chatAntesCorridaFoto(
+      armario, pergunta, nivel, historico, foto, anexo);
+  },
+  responderWhatsAppRapido: async (armario, pergunta,
+      nivel = "so_pai", canal) => {
+    if (!canal || !canal.foto ||
+        ehPedidoGuardar(String(pergunta || "")))
+      return whatsAntesCorridaFoto(
+        armario, pergunta, nivel, canal);
+    const inicio = Date.now();
+    const resultado = await responderFotoCorrida3(
+      armario, pergunta, nivel, undefined, canal.foto);
+    if (resultado && !resultado.erro)
+      resultado.tempos = { busca_ms: 0,
+        cerebro_ms: Date.now() - inicio,
+        caminho: "visao" };
+    return resultado;
+  },
+};

@@ -1198,3 +1198,299 @@ async function assistirVideo(midia, pergunta) {
     soCapa: Boolean(m.capa) };
 }
 module.exports = { ...module.exports, assistirVideo };
+
+// =================================================
+// Os 3 juntos vendo (ordem do pai, 2026-12-31):
+// video e imagem igual ao audio -- nossas duas
+// Gemini + Casa da Turquesa largam JUNTOS, quem
+// responder primeiro ganha e cancela os outros.
+// Honestidade igual a do ouvido: a Casa so conta se
+// confirmar que viu (video_recebido / foto_recebida
+// true); sem confirmacao, a resposta dela NAO conta
+// como visto, nada de fingir. Falha rapida dos 3
+// (429/5xx/rede): UMA segunda rodada, igual audio.
+// Demorou ate o teto: sem segunda rodada, fila solta.
+// Tempos: video 35s pra cada um (demora mais que
+// audio), teto total 75s; foto 20s pra cada um,
+// igual audio, teto total 45s. Ajustavel por
+// variavel (teste usa curto). So acrescentando: a
+// versao de cima fica, esta vence na exportacao.
+// =================================================
+async function corrida3(partes, opcoes = {}) {
+  const infos = chavesInfo().slice(0, 2);
+  const casaBase = process.env.CASA_TURQUESA_URL;
+  const casaChave = process.env.DIAMANTE_BLACK_KEY;
+  const temCasa = Boolean(casaBase && casaChave &&
+    opcoes.corpoCasa);
+  if (!infos.length && !temCasa)
+    throw new Error("sem chave GEMINI no Render");
+  const participantes = [
+    ...infos.map((info, i) => ({ tipo: "gemini", info, i })),
+    ...(temCasa ? [{ tipo: "casa", i: infos.length }] : []),
+  ];
+  const tetoTentativa = opcoes.tetoMs || 20000;
+  const tetoTotal = opcoes.totalMs || 45000;
+  const confirmacao = opcoes.confirmacao || "";
+  const validar = opcoes.validar ||
+    ((texto) => Boolean(String(texto || "").trim()));
+  const modelo = modeloTexto();
+  const inicio = Date.now();
+  const restante = () => tetoTotal - (Date.now() - inicio);
+  let ultimo = new Error("sem falar com a Gemini");
+  let houveDemora = false;
+
+  const rodada = () => new Promise((resolve, reject) => {
+    let encerradas = 0, vencida = false;
+    const controles = [];
+    const falhou = (erro) => {
+      encerradas++;
+      if (/demorou demais/.test(erro.message))
+        houveDemora = true;
+      // 429 manda no recado final (espera 1 minuto),
+      // mesmo se outro falhar depois sem confirmar.
+      if (erro.status === 429 || ultimo.status !== 429)
+        ultimo = erro;
+      if (!vencida && encerradas >= participantes.length)
+        reject(ultimo);
+    };
+    // Os 3 largam juntos, na mesma hora.
+    participantes.forEach((p) => {
+      const controle = new AbortController();
+      controles[p.i] = controle;
+      const teto = Math.max(1,
+        Math.min(tetoTentativa, restante()));
+      const relogio = setTimeout(
+        () => controle.abort(), teto);
+      (async () => {
+        try {
+          let r, dados, texto = "";
+          if (p.tipo === "casa") {
+            const caminho = process.env.CASA_CHAT_CAMINHO ||
+              "/cliente/diamante-black/conversar";
+            r = await fetch(
+              casaBase.replace(/\/+$/, "") + caminho,
+              { method: "POST", signal: controle.signal,
+                headers: { "content-type": "application/json",
+                  "x-diamante-black-key": casaChave },
+                body: JSON.stringify(opcoes.corpoCasa) });
+            dados = await r.json().catch(() => ({}));
+            // So conta se a Casa confirmar que viu.
+            if (r.ok && dados[confirmacao] === true &&
+                dados.resposta)
+              texto = String(dados.resposta);
+          } else {
+            r = await fetch(
+              "https://generativelanguage.googleapis.com" +
+              "/v1beta/models/" + modelo + ":generateContent",
+              { method: "POST", signal: controle.signal,
+                headers: { "content-type": "application/json",
+                  "x-goog-api-key": p.info.valor },
+                body: JSON.stringify(
+                  { contents: [{ parts: partes }] }) });
+            dados = await r.json().catch(() => ({}));
+            await registrarUso(armarioAtual, p.i, modelo,
+              r.status);
+            if (r.ok) texto = textoDe(dados);
+          }
+          if (vencida) return;
+          if (r.ok && texto && validar(texto)) {
+            vencida = true;
+            controles.forEach((c, j) => {
+              if (j !== p.i && c) c.abort();
+            });
+            resolve({ texto, origem: p.tipo,
+              dadosCasa: p.tipo === "casa" ? dados : null });
+            return;
+          }
+          const erro = new Error(p.tipo === "casa"
+            ? (r.ok ? "Casa nao confirmou " + confirmacao
+              : "Casa respondeu " + r.status)
+            : (r.ok ? "nao consegui ver"
+              : "Gemini respondeu " + r.status));
+          erro.status = r.ok ? 400 : r.status;
+          erro.chave_indice = p.i;
+          falhou(erro);
+        } catch (erro) {
+          if (vencida) return; // cancelado: outro ganhou
+          if (p.tipo !== "casa")
+            await registrarUso(armarioAtual, p.i, modelo,
+              null);
+          if (vencida) return;
+          const e = new Error(erro.name === "AbortError"
+            ? (p.tipo === "casa" ? "Casa demorou demais"
+              : "Gemini demorou demais")
+            : "sem falar com a Gemini");
+          e.chave_indice = p.i;
+          falhou(e);
+        } finally {
+          clearTimeout(relogio);
+        }
+      })();
+    });
+  });
+
+  for (let vez = 0; vez < 2; vez++) {
+    if (vez > 0) {
+      const espera = Number(process.env.GEMINI_RETRY_MS) ||
+        3000;
+      if (restante() <= espera) break;
+      await new Promise((r) => setTimeout(r, espera));
+    }
+    try {
+      return await rodada();
+    } catch (erro) {
+      ultimo = erro;
+      const passageiro = !erro.status ||
+        [429, 500, 502, 503, 504].includes(erro.status);
+      if (!passageiro || houveDemora ||
+          restante() <= (Number(process.env.GEMINI_RETRY_MS) ||
+            3000) + 50)
+        throw ultimo;
+    }
+  }
+  throw ultimo;
+}
+
+// Assistir video nos 3 juntos: mesmo pedido de cima,
+// corrida por baixo. Casa recebe video (data URI) ou
+// video_url (YouTube) e so conta confirmando
+// video_recebido. 35s pra cada um, total 75s.
+async function assistirVideo(midia, pergunta) {
+  const m = midia || {};
+  const partes = [];
+  let corpoCasa = null;
+  if (m.youtube) {
+    partes.push({ file_data: { file_uri: m.youtube,
+      mime_type: "video/mp4" } });
+    corpoCasa = { video_url: m.youtube };
+  } else if (m.capa) {
+    const dados64 = Buffer.from(m.capa).toString("base64");
+    partes.push({ inline_data: { mime_type: "image/jpeg",
+      data: dados64 } });
+    corpoCasa = { video: "data:image/jpeg;base64," +
+      dados64, video_so_capa: true };
+  } else if (m.dados) {
+    const mime = m.mime || "video/mp4";
+    const dados64 = Buffer.from(m.dados).toString("base64");
+    partes.push({ inline_data: { mime_type: mime,
+      data: dados64 } });
+    corpoCasa = { video: "data:" + mime + ";base64," +
+      dados64 };
+  } else return null;
+  const aviso = m.capa
+    ? "Isto e SO A CAPA (um quadro) do video, nao o " +
+      "video inteiro. Diga so o que a capa mostra. "
+    : m.parcial
+      ? "Isto e um TRECHO cortado do video, nao ele " +
+        "inteiro. Diga so o que o trecho mostra. "
+      : "";
+  const pedido = aviso +
+    "Assista com atencao (imagem e som). Responda em " +
+    "portugues neste formato exato:\n" +
+    "VISTO: <o que acontece, quem aparece sem " +
+    "adivinhar nome, o que se ouve/fala, fiel>\n" +
+    "TOM: <tom, emocao, zoacao ou seriedade, curto>\n" +
+    (m.legenda ? "Legenda do video: \"" +
+      String(m.legenda).slice(0, 500) + "\".\n" : "") +
+    (m.duracao ? "Duracao total: " +
+      Math.round(m.duracao) + " segundos.\n" : "") +
+    (pergunta ? "Sobre a pergunta \"" +
+      String(pergunta).slice(0, 500) +
+      "\", acrescente:\nCONTEXTO: <o que o video " +
+      "mostra pra responder, curto>\n" : "") +
+    "Sem inventar. Se nao der pra assistir, responda " +
+    "so: nao consegui assistir";
+  partes.push({ text: pedido });
+  const resultado = await corrida3(partes, {
+    tetoMs: Number(process.env.GEMINI_VIDEO_TETO_MS) ||
+      35000,
+    totalMs: Number(process.env.GEMINI_VIDEO_TOTAL_MS) ||
+      75000,
+    confirmacao: "video_recebido",
+    validar: (texto) =>
+      !/^n[aã]o consegui assistir/i.test(
+        String(texto || "").trim()),
+    corpoCasa: {
+      mensagem: pedido, nivel: "so_pai",
+      contexto_onix: [], historico: [],
+      video_parcial: Boolean(m.parcial || m.capa),
+      ...(m.legenda ? { video_legenda:
+        String(m.legenda).slice(0, 500) } : {}),
+      ...(m.duracao ? { video_duracao_segundos:
+        Math.round(m.duracao) } : {}),
+      ...corpoCasa,
+    },
+  });
+  const bruto = String(resultado.texto || "").trim();
+  if (!bruto) return null;
+  const pega = (rotulo) => {
+    const achou = bruto.match(new RegExp(
+      rotulo + ":\\s*([\\s\\S]*?)" +
+      "(?=\\n(?:VISTO|TOM|CONTEXTO):|$)", "i"));
+    return achou ? achou[1].trim() : "";
+  };
+  return { visto: pega("VISTO") || bruto,
+    tom: pega("TOM"), contexto: pega("CONTEXTO"),
+    parcial: Boolean(m.parcial || m.capa),
+    soCapa: Boolean(m.capa),
+    quem_assistiu: resultado.origem };
+}
+
+// Ver foto nos 3 juntos: Gemini recebe o pedido de
+// percepcao (VISTO/TOM/CONTEXTO); a Casa recebe a
+// pergunta do pai no corpo de sempre (campo foto) e
+// so conta confirmando foto_recebida -- se ela
+// ganhar, a resposta dela ja e a resposta final.
+// 20s pra cada um, igual audio, total 45s.
+async function verFoto(fotoDataUri, pergunta, opcoes = {}) {
+  const achado = String(fotoDataUri || "").match(
+    /^data:(image\/[a-z+.-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!achado) return null;
+  const partes = [
+    { inline_data: { mime_type: achado[1],
+        data: achado[2].replace(/\s+/g, "") } },
+    { text: "Olhe esta foto com atencao. Responda em " +
+      "portugues neste formato exato:\n" +
+      "VISTO: <o que aparece, quem aparece sem " +
+      "adivinhar nome, o que esta escrito se houver, " +
+      "fiel>\n" +
+      "TOM: <tom, emocao, zoacao ou seriedade, curto>\n" +
+      (pergunta ? "Sobre a pergunta \"" +
+        String(pergunta).slice(0, 500) +
+        "\", acrescente:\nCONTEXTO: <o que a foto " +
+        "mostra pra responder, curto>\n" : "") +
+      "Sem inventar. Se nao der pra ver, responda so: " +
+      "nao consegui ver" },
+  ];
+  const resultado = await corrida3(partes, {
+    tetoMs: Number(process.env.GEMINI_FOTO_TETO_MS) ||
+      20000,
+    totalMs: Number(process.env.GEMINI_FOTO_TOTAL_MS) ||
+      45000,
+    confirmacao: "foto_recebida",
+    validar: (texto) =>
+      !/^n[aã]o consegui ver/i.test(
+        String(texto || "").trim()),
+    corpoCasa: opcoes.corpoCasa || {
+      mensagem: String(pergunta || ""),
+      nivel: opcoes.nivel || "so_pai",
+      contexto_onix: [], historico: [],
+      foto: fotoDataUri,
+    },
+  });
+  if (resultado.origem === "casa")
+    return { origem: "casa", dados: resultado.dadosCasa,
+      visto: "", tom: "", contexto: "" };
+  const bruto = String(resultado.texto || "").trim();
+  const pega = (rotulo) => {
+    const achou = bruto.match(new RegExp(
+      rotulo + ":\\s*([\\s\\S]*?)" +
+      "(?=\\n(?:VISTO|TOM|CONTEXTO):|$)", "i"));
+    return achou ? achou[1].trim() : "";
+  };
+  return { origem: "gemini",
+    visto: pega("VISTO") || bruto,
+    tom: pega("TOM"), contexto: pega("CONTEXTO") };
+}
+module.exports = { ...module.exports,
+  assistirVideo, verFoto, corrida3 };
