@@ -2604,8 +2604,15 @@ module.exports = { responderChat: responderChatConteudo,
 const buscarTrechosLivroOriginal =
   bibliotecario.buscarTrechosLivro;
 bibliotecario.buscarTrechosLivro =
-  (armario, pergunta, nivel) =>
-    buscarTrechosLivroOriginal(armario, pergunta, nivel, 5);
+  async (armario, pergunta, nivel) => {
+    const busca = await buscarTrechosLivroOriginal(
+      armario, pergunta, nivel, 5);
+    // Correcao do pai tambem vale em pergunta de livro.
+    const regras = armario.regrasPara
+      ? await armario.regrasPara(pergunta, nivel).catch(() => []) : [];
+    return regras.length
+      ? { ...busca, trechos: [...regras, ...busca.trechos] } : busca;
+  };
 async function responderPaginaDireto(armario, pergunta,
     nivel, contextoCanal) {
   const inicio = Date.now();
@@ -3125,9 +3132,21 @@ const REFORCO_ALMA =
 const chamarCerebroCasaAntesFiltro = chamarCerebroCasa;
 chamarCerebroCasa = async function chamarCerebroCasaFiltrado(
     pergunta, trechos, nivel, historico, foto) {
-  const dados = await chamarCerebroCasaAntesFiltro(
-    pergunta, trechos, nivel, historico, foto);
-  if (!dados || !dados.resposta) return dados;
+  // Casa desligada ou caida: a Gemini responde em fala normal,
+  // em vez de despejar os trechos crus.
+  const reservaGemini = () => foto ? null
+    : require("./rag").conversar(pergunta, trechos, historico);
+  let dados;
+  try {
+    dados = await chamarCerebroCasaAntesFiltro(
+      pergunta, trechos, nivel, historico, foto);
+  } catch (erro) {
+    const outra = await reservaGemini();
+    if (outra) return outra;
+    throw erro;
+  }
+  if (!dados) return (await reservaGemini()) || dados;
+  if (!dados.resposta) return dados;
   const primeira = filtroResposta.filtrarResposta(dados.resposta);
   if (!primeira.atendente && !primeira.vazio) {
     dados.resposta = primeira.texto;

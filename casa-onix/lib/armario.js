@@ -26,6 +26,21 @@ function palavras(texto) {
     .replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((p) => p.length > 2))];
 }
 
+// Raiz simples do portugues (sem acento): plural e singular
+// contam como a mesma palavra na busca.
+function raiz(p) {
+  if (p.length < 4) return p;
+  if (/(oes|aes)$/.test(p)) return p.slice(0, -3) + "ao";
+  if (/(ais|ois|uis)$/.test(p) && p.length > 4) return p.slice(0, -2) + "l";
+  if (/ns$/.test(p)) return p.slice(0, -2) + "m";
+  if (/(res|zes)$/.test(p) && p.length > 4) return p.slice(0, -2);
+  return p.replace(/s$/, "");
+}
+function contarPontos(termos, texto) {
+  const corpo = new Set(palavras(texto).map(raiz));
+  return [...new Set(termos.map(raiz))].filter((t) => corpo.has(t)).length;
+}
+
 class Armario {
   constructor() {
     this.modo = "memoria_local_teste";
@@ -112,8 +127,7 @@ class Armario {
     const achados = candidatos
       .filter((p) => (NIVEIS[p.nivel] ?? 2) <= teto)
       .map((p) => {
-        const corpo = palavras(p.titulo + " " + p.texto);
-        const pontos = termos.filter((t) => corpo.includes(t)).length;
+        const pontos = contarPontos(termos, p.titulo + " " + p.texto);
         return { ...p, pontos };
       })
       .filter((p) => p.pontos > 0)
@@ -237,8 +251,7 @@ class Armario {
     const melhores = [];
     const avaliar = (p) => {
       if ((NIVEIS[p.nivel] ?? 2) > teto) return;
-      const corpo = palavras(p.titulo + " " + p.texto);
-      const pontos = termos.filter((t) => corpo.includes(t)).length;
+      const pontos = contarPontos(termos, p.titulo + " " + p.texto);
       if (!pontos) return;
       melhores.push({
         titulo: p.titulo, trecho: p.texto.slice(0, 1200),
@@ -1023,15 +1036,15 @@ Armario.prototype.buscarInteiro = async function (
   ].includes(p));
   if (!termos.length) return { achados: [], regras: [] };
   const candidatos = await this.candidatosTexto(
-    termos, nivelQuemPergunta, { limite: 500 });
+    [...new Set(termos.flatMap((t) => [t, raiz(t), raiz(t) + "s"]))],
+    nivelQuemPergunta, { limite: 500 });
   if (!candidatos || !candidatos.length)
     return buscarInteiroVarrendo.call(
       this, pergunta, nivelQuemPergunta, limite);
   const achados = candidatos
     .filter((p) => (NIVEIS[p.nivel] ?? 2) <= teto)
     .map((p) => {
-      const corpo = palavras(p.titulo + " " + p.texto);
-      const pontos = termos.filter((t) => corpo.includes(t)).length;
+      const pontos = contarPontos(termos, p.titulo + " " + p.texto);
       return { titulo: p.titulo, trecho: p.texto.slice(0, 1200),
         nivel: p.nivel, casa_origem: "onix", ordem: p.ordem,
         pontos };
@@ -1114,6 +1127,41 @@ Armario.prototype.usoBanco = async function (incluirUltimos) {
     return usoBancoSomando.call(this, incluirUltimos);
   }
 };
+// Correcoes do pai que tocam a pergunta, prontas pra entrar como
+// trecho na conversa (antes ficavam guardadas e nunca eram usadas).
+const VAZIAS = new Set(["que", "qual", "quais", "quem", "como", "onde",
+  "quando", "sobre", "pai", "voce", "uma", "com", "para", "por", "tem",
+  "nao", "sim", "meu", "seu", "teu", "isso", "esse", "essa"]);
+Armario.prototype.regrasPara = async function (pergunta, nivel = "so_pai") {
+  const teto = NIVEIS[nivel] ?? 0;
+  const termos = [...new Set(palavras(pergunta)
+    .filter((p) => !VAZIAS.has(p)).map(raiz))];
+  if (!termos.length) return [];
+  const regras = this.db
+    ? await this.col("regras").find({ nivel: { $in: niveisAte(teto) } })
+      .sort({ _id: -1 }).limit(50).toArray()
+    : this.regras.slice(-50).reverse();
+  return regras.filter((r) => (NIVEIS[r.nivel] ?? 2) <= teto)
+    .filter((r) => contarPontos(termos, r.errado + " " + r.certo) >=
+      Math.min(2, termos.length))
+    .slice(0, 3)
+    .map((r) => ({
+      titulo: "Correção do pai (vale mais que qualquer outro trecho)",
+      trecho: "O certo é: " + r.certo +
+        (r.errado ? " (e não: " + r.errado + ")" : ""),
+      nivel: r.nivel, casa_origem: "onix", ordem: 0,
+    }));
+};
+const buscarInteiroSemRegras = Armario.prototype.buscarInteiro;
+Armario.prototype.buscarInteiro = async function (
+    pergunta, nivel = "so_pai", limite = 6) {
+  const r = await buscarInteiroSemRegras.call(this, pergunta, nivel, limite);
+  const regras = await this.regrasPara(pergunta, nivel).catch(() => []);
+  return regras.length
+    ? { ...r, achados: [...regras, ...r.achados].slice(0, Math.max(limite, regras.length)) }
+    : r;
+};
+
 module.exports = { ...module.exports, INDICES_ARMARIO };
 
 // Marcador em paralelo (prova ao vivo 2026-12-31:

@@ -84,19 +84,7 @@ const ehAdmin = (req) => chaveConfere(req, "ONIX_ADMIN_KEY") ||
   chaveConfere(req, "DIAMANTE_BLACK_KEY");
 const ehLigacao = (req) => chaveConfere(req, "LIGACAO_TURQUESA_KEY");
 
-// Ajuste Turquesa 2026-12-30: nivel vem do corpo, da query ou do
-// cabecalho x-diamante-nivel. Item 4 NAO liberado: ligacao segue
-// rebaixada (so_pai vira familia) ate o "pode" separado do pai.
 const NIVEIS_ACEITOS = ["publico", "familia", "so_pai"];
-function nivelPedido(req, informado, padraoAdmin = "so_pai") {
-  const pedido = NIVEIS_ACEITOS.includes(informado) ? informado
-    : (NIVEIS_ACEITOS.includes(req.headers["x-diamante-nivel"])
-      ? req.headers["x-diamante-nivel"] : null);
-  if (ehAdmin(req)) return pedido || padraoAdmin;
-  if (!pedido || pedido === "so_pai") return "familia";
-  return pedido;
-}
-
 // Item 4 LIBERADO pelo pai em 2026-12-30: "Abre tudo pai
 // familia e publico ele tem que pegar em tudo!" A ligacao da
 // Casa passa a valer no nivel que ela mandar (corpo, query ou
@@ -124,6 +112,7 @@ function responder(res, codigo, objeto) {
 function lerCorpo(req) {
   return new Promise((resolve, reject) => {
     let dados = "";
+    req.setEncoding("utf8");
     req.on("data", (p) => {
       dados += p;
       if (dados.length > 2_000_000) { reject(new Error("fatia grande demais")); req.destroy(); }
@@ -244,20 +233,6 @@ const servidor = http.createServer(async (req, res) => {
         documentos: await armario.documentosFiltrados(nivel),
       });
     }
-    if (req.method === "POST" && url.pathname === "/buscar") {
-      if (!ehAdmin(req) && !ehLigacao(req))
-        return responder(res, 401, { erro: "sem chave" });
-      const corpo = await lerCorpo(req);
-      const nivel = ehAdmin(req) ? (corpo.nivel || "so_pai")
-        : (corpo.nivel === "so_pai" ? "familia" : (corpo.nivel || "familia"));
-      const resultado = await armario.buscar(corpo.pergunta || "", nivel, corpo.limite);
-      return responder(res, 200, resultado);
-    }
-    if (req.method === "GET" && url.pathname === "/documentos") {
-      if (!ehAdmin(req) && !ehLigacao(req))
-        return responder(res, 401, { erro: "sem chave" });
-      return responder(res, 200, { documentos: await armario.listar() });
-    }
     if (req.method === "GET" && url.pathname === "/estado") {
       if (!ehAdmin(req) && !ehLigacao(req))
         return responder(res, 401, { erro: "sem chave" });
@@ -314,32 +289,12 @@ const servidor = http.createServer(async (req, res) => {
       const nivel = nivelPedido(req, url.searchParams.get("nivel"));
       return responder(res, 200, { imagens: await armario.listarImagens(nivel) });
     }
-    if (req.method === "GET" && url.pathname === "/imagens") {
-      if (!ehAdmin(req) && !ehLigacao(req))
-        return responder(res, 401, { erro: "sem chave" });
-      const nivel = ehAdmin(req) ? (url.searchParams.get("nivel") || "so_pai") : "familia";
-      return responder(res, 200, { imagens: await armario.listarImagens(nivel) });
-    }
     // Ajuste Turquesa: /imagem/:id aceita x-diamante-nivel,
     // ligacao rebaixada como sempre (item 4 nao liberado).
     if (req.method === "GET" && url.pathname.startsWith("/imagem/")) {
       if (!ehAdmin(req) && !ehLigacao(req))
         return responder(res, 401, { erro: "sem chave" });
       const nivel = nivelPedido(req, url.searchParams.get("nivel"));
-      const imagem = await armario.obterImagem(
-        decodeURIComponent(url.pathname.slice("/imagem/".length)), nivel);
-      if (!imagem) return responder(res, 404, { erro: "imagem nao existe ou nivel nao alcanca" });
-      res.writeHead(200, {
-        "content-type": "image/jpeg",
-        "content-length": imagem.dados.length,
-        "cache-control": "private, no-store",
-      });
-      return res.end(imagem.dados);
-    }
-    if (req.method === "GET" && url.pathname.startsWith("/imagem/")) {
-      if (!ehAdmin(req) && !ehLigacao(req))
-        return responder(res, 401, { erro: "sem chave" });
-      const nivel = ehAdmin(req) ? "so_pai" : "familia";
       const imagem = await armario.obterImagem(
         decodeURIComponent(url.pathname.slice("/imagem/".length)), nivel);
       if (!imagem) return responder(res, 404, { erro: "imagem nao existe ou nivel nao alcanca" });
@@ -361,26 +316,6 @@ const servidor = http.createServer(async (req, res) => {
       const resultado = await responderChat(
         armario, corpo.pergunta || corpo.mensagem || "", nivel,
         corpo.historico, corpo.foto, corpo.anexo_video);
-      return responder(res, resultado.erro ? 400 : 200, resultado);
-    }
-    // Ajuste Turquesa: /chat aceita historico e x-diamante-nivel.
-    if (req.method === "POST" && url.pathname === "/chat") {
-      if (!ehAdmin(req) && !ehLigacao(req))
-        return responder(res, 401, { erro: "sem chave" });
-      const corpo = await lerCorpo(req);
-      const nivel = nivelPedido(req, corpo.nivel);
-      const resultado = await responderChat(
-        armario, corpo.pergunta || corpo.mensagem || "", nivel, corpo.historico);
-      return responder(res, resultado.erro ? 400 : 200, resultado);
-    }
-    // Item 3: chat de teste sobre o armario inteiro.
-    if (req.method === "POST" && url.pathname === "/chat") {
-      if (!ehAdmin(req) && !ehLigacao(req))
-        return responder(res, 401, { erro: "sem chave" });
-      const corpo = await lerCorpo(req);
-      const nivel = ehAdmin(req) ? (corpo.nivel || "so_pai")
-        : (corpo.nivel === "so_pai" ? "familia" : (corpo.nivel || "familia"));
-      const resultado = await responderChat(armario, corpo.pergunta || "", nivel);
       return responder(res, resultado.erro ? 400 : 200, resultado);
     }
     // Video 2026-12-30: videos guardados comprimidos, ficha
@@ -614,6 +549,7 @@ module.exports = { servidor, armario, whatsapp,
 function lerCorpoFoto(req) {
   return new Promise((resolve, reject) => {
     let dados = "";
+    req.setEncoding("utf8");
     req.on("data", (p) => {
       dados += p;
       if (dados.length > 8_500_000) {
