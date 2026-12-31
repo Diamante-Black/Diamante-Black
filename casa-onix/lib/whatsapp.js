@@ -154,6 +154,41 @@ class WhatsAppDiamante {
     this.idsEnviados = new Set();
     this.ultimaRespostaTexto = "";
     this.ultimaRespostaTextoEm = 0;
+    // Audio do dono (2026-12-31): baixar e transcrever
+    // injetaveis pra teste; no real, Baileys + Gemini.
+    this.baixarMidiaWhats = opcoes.baixarMidiaWhats || null;
+    this.transcreverAudio = opcoes.transcreverAudio || null;
+  }
+  async ouvirAudioDoDono(msg) {
+    const m = this.desembrulhar(msg && msg.message);
+    const audio = m.audioMessage || {};
+    const segundos = Number(audio.seconds) || 0;
+    const tamanho = Number(audio.fileLength) || 0;
+    if (segundos > 300 || tamanho > 8 * 1024 * 1024)
+      return { erro: "grande" };
+    let dados;
+    if (this.baixarMidiaWhats) {
+      dados = await this.baixarMidiaWhats(msg);
+    } else {
+      const baileys = await import("@whiskeysockets/baileys");
+      dados = await baileys.downloadMediaMessage(
+        msg, "buffer", {},
+        { logger: { level: "silent",
+            child: () => ({ level: "silent" }) },
+          reuploadRequest: this.sock &&
+            this.sock.updateMediaMessage });
+    }
+    if (!dados || !dados.length ||
+        dados.length > 8 * 1024 * 1024)
+      return { erro: "grande" };
+    const mime = String(audio.mimetype || "audio/ogg")
+      .split(";")[0];
+    const transcrever = this.transcreverAudio ||
+      require("./rag").transcreverAudio;
+    const texto = await transcrever(dados, mime);
+    if (!texto || /^n[aã]o consegui ouvir/i.test(texto))
+      return { erro: "nao-ouvi" };
+    return { texto: texto.slice(0, 4000) };
   }
   marcarEnviada(resultadoEnvio, texto) {
     const id = resultadoEnvio && resultadoEnvio.key &&
@@ -740,7 +775,7 @@ class WhatsAppDiamante {
             Date.now() - this.ultimaRespostaTextoEm <
               2 * 60 * 1000);
         const donoFalando = !ehGrupo && quem.ehDono &&
-          textoProprio && !nossa;
+          (textoProprio || tipo === "audio") && !nossa;
         if (!donoFalando) {
           this.registrar("mensagem recebida: " + onde +
             " propria (" + tipo + "), ignorada sem loop" +
@@ -788,7 +823,28 @@ class WhatsAppDiamante {
         tipo + (tipoEvento === "append" ? ", sincronizada" : "") +
         ")");
       const citado = this.textoCitado(msg);
-      const textoBruto = this.textoDaMensagem(msg).trim();
+      let textoBruto = this.textoDaMensagem(msg).trim();
+      if (!textoBruto && tipo === "audio" && this.sock) {
+        try {
+          const ouvido = await this.ouvirAudioDoDono(msg);
+          if (ouvido.texto) {
+            textoBruto = ouvido.texto;
+            this.registrar("audio do dono ouvido e transcrito");
+          } else {
+            await this.enviarTexto(remetente, ouvido.erro === "grande"
+              ? "Pai, esse áudio é grande demais pra eu ouvir aqui (teto 5 minutos). Manda um mais curto. 💎"
+              : "Pai, não consegui ouvir esse áudio. Manda de novo ou por escrito. 💎");
+            this.registrar("audio do dono nao ouvido, avisei honesto");
+            continue;
+          }
+        } catch {
+          await this.enviarTexto(remetente,
+            "Pai, travei ouvindo esse áudio. Manda de novo daqui a pouco. 💎")
+            .catch(() => {});
+          this.registrar("erro simples: falha ouvindo audio do dono");
+          continue;
+        }
+      }
       const texto = citado
         ? "[citando: \"" + citado + "\"] " + textoBruto
         : textoBruto;

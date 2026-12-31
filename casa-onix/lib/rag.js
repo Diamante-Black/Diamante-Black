@@ -818,3 +818,19 @@ module.exports = { ...module.exports,
   varrer: varrerFundo, organizar: varrerFundo,
   situacao: situacaoFundo, iniciarFundo, pararFundo,
   aguardarFundo, filaFundo };
+
+// Audio do pai (ordem 2026-12-31): a porta da Casa so
+// aceita foto conhecida; a Gemini bibliotecaria ouve e
+// transcreve, o texto vai pro cerebro responder.
+async function transcreverAudio(dados, mime) {
+  const texto = await gerar([
+    { inline_data: { mime_type: mime || "audio/ogg",
+        data: Buffer.from(dados).toString("base64") } },
+    { text: "Transcreva em portugues, palavra por palavra, " +
+      "so o que foi falado neste audio. Sem comentario, " +
+      "sem aspas, sem inventar. Se nao der pra ouvir, " +
+      "responda so: nao consegui ouvir" },
+  ], 60000);
+  return String(texto || "").trim();
+}
+module.exports = { ...module.exports, transcreverAudio };

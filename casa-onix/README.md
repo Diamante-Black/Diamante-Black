@@ -1109,3 +1109,9 @@ Texto grande no WhatsApp vai em mensagens numeradas
 seguidas (1/N, 2/N...), sem perder letra. Fallback de
 trechos também sem corte de 900.
 Teste: teste-pagina-inteira-sem-limite.js (PDF real).
+
+Áudio no WhatsApp (2026-12-31): voz do dono no privado
+(teto 5 min / 8 MB, um por vez na fila) é baixada e a
+Gemini bibliotecária transcreve; o texto vai pro cérebro
+responder. Grupo/comum continua sem resposta.
+Teste: teste-audio-whatsapp.js.
