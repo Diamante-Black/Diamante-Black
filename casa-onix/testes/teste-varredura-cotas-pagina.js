@@ -100,7 +100,7 @@ servidor.listen(0, async () => {
     { method: "POST", ...admin });
   confere("varrer responde com chave", inicio.status === 200);
   let situacao = await inicio.json();
-  for (let i = 0; i < 40 &&
+  for (let i = 0; i < 400 &&
       situacao.varredura && situacao.varredura.rodando; i++) {
     await new Promise((r) => setTimeout(r, 250));
     situacao = await (await fetch(

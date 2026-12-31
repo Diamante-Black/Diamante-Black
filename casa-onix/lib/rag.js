@@ -189,7 +189,7 @@ async function organizar(armario) {
     estado.ultimoErro = null;
   } catch (erro) {
     estado.ultimoErro = erro.message;
-    if (erro.status === 429) estado.pausaAte = Date.now() + 5 * 60 * 1000;
+    if (erro.status === 429) estado.pausaAte = Date.now() + 60 * 1000; // espera 1 minuto depois do 429 (pedido do pai, 2026-12-30)
   } finally {
     estado.rodando = false;
   }
@@ -494,9 +494,9 @@ async function varrer(armario, opcoes = {}) {
     estadoVarredura.erro = erro.message;
     estado.ultimoErro = erro.message;
     if (erro.status === 429) {
-      estado.pausaAte = Date.now() + 5 * 60 * 1000;
+      estado.pausaAte = Date.now() + 60 * 1000; // espera 1 minuto depois do 429 (pedido do pai, 2026-12-30)
       estadoVarredura.parou_por =
-        "limite da Gemini (429): pausa de 5 minutos";
+        "limite da Gemini (429): pausa de 1 minuto";
     }
   } finally {
     estadoVarredura.rodando = false;
@@ -663,7 +663,7 @@ module.exports = { ...module.exports,
 // sozinha, sem o pai tocar nem esperar na tela.
 // Cuidados: um lote por vez (trava estado.rodando),
 // pausa entre lotes cedendo a vez pro chat/WhatsApp,
-// 429 pausa com espera crescente e retoma sozinha
+// 429 pausa 1 minuto (pedido do pai) e retoma sozinha
 // (gemini() ja tenta a segunda chave antes), progresso
 // salvo no Mongo a cada lote e ja varrido nao revarre
 // (pendentes() pula vetor/descricao gravados).
@@ -692,8 +692,8 @@ async function filaFundo(armario, opcoes = {}) {
   fundoRodando = true;
   fundoParar = false;
   await carregarVarredura(armario);
-  const pausaLote = opcoes.pausaLoteMs ?? 2000;
-  const pausa429Base = opcoes.pausa429Ms ?? 5 * 60 * 1000;
+  const pausaLote = opcoes.pausaLoteMs ?? 15000; // 20 por vez a cada 15s, pra quase nao bater no 429
+  const pausa429Base = opcoes.pausa429Ms ?? 60 * 1000; // espera 1 minuto depois do 429
   let limitesSeguidos = 0;
   estadoVarredura.rodando = true;
   estado.rodando = true;
@@ -760,7 +760,7 @@ async function filaFundo(armario, opcoes = {}) {
         if (erro.status === 429) {
           limitesSeguidos++;
           const pausa = Math.min(
-            pausa429Base * limitesSeguidos, 15 * 60 * 1000);
+            pausa429Base * limitesSeguidos, 60 * 1000); // teto: 1 minuto
           estado.pausaAte = Date.now() + pausa;
           await marcarEstadoFundo(armario, "pausado_limite", {
             pausa_ate: new Date(estado.pausaAte).toISOString(),
