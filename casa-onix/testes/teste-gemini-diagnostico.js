@@ -15,7 +15,17 @@ global.fetch = async (url, opcoes = {}) => {
     status = 404;
     corpo = { error: { message: "model not found" } };
   }
-  if (chave === "chave-falsa-dois") {
+  if (chave === "chave-falsa-dois" &&
+      String(url).endsWith("/v1beta/models")) {
+    status = 200;
+    corpo = { models: [
+      { name: "models/gemini-3.5-flash-lite" },
+      { name: "models/gemini-2.5-flash" }] };
+  } else if (chave === "chave-falsa-dois" &&
+      String(url).includes("/interactions")) {
+    status = 400;
+    corpo = { error: { message: "interactions recusou" } };
+  } else if (chave === "chave-falsa-dois") {
     status = 403;
     corpo = { error: { message:
       "API key not valid AIzaFAKEFAKEFAKE" } };
@@ -43,6 +53,11 @@ const confere = (nome, ok) => { total++;
   confere("recado resume codigo das duas",
     /primeira chave: ok/.test(r.recado) &&
     /segunda chave: erro 403/.test(r.recado));
+  confere("reserva listou modelos e tentou interactions",
+    r.segunda.reserva &&
+    r.segunda.reserva.modelos_liberados
+      .includes("gemini-3.5-flash-lite") &&
+    chamadas.some((c) => c.url.includes("/interactions")));
   confere("motivo 429 e cota em portugues",
     /limite\/cota/.test(b.motivoGemini(429, {})));
   console.log("\n" + passou + "/" + total + " provas passaram");

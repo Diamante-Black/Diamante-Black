@@ -1258,3 +1258,123 @@ async function testarBibliotecarioGemini() {
 }
 module.exports = { ...module.exports,
   testarBibliotecarioGemini };
+
+// Rotas de reserva Gemini (pesquisa trazida pelo pai,
+// 2026-12-30): se generateContent falhar, lista os
+// modelos liberados pra chave (so nomes) e tenta a
+// rota nova POST /v1beta/interactions {model, input}.
+// Rota principal continua generateContent; reserva so
+// entra com prova de resposta. Nunca valor de chave.
+const MODELOS_NOVOS = ["gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite", "gemini-3.8-flash"];
+async function reservaRotasGemini(info, tetoMs = 30000) {
+  const chave = String(info.chave || "").trim()
+    .replace(/^["']|["']$/g, "").trim();
+  if (!chave) return null;
+  const cabecalho = { "content-type": "application/json",
+    "x-goog-api-key": chave };
+  let modelosLiberados = [];
+  try {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), tetoMs);
+    const r = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      { headers: cabecalho, signal: controle.signal });
+    clearTimeout(relogio);
+    const dados = await r.json().catch(() => ({}));
+    if (r.ok)
+      modelosLiberados = (dados.models || [])
+        .map((m) => String(m.name || "").replace("models/", ""))
+        .filter((n) => /flash/.test(n)).slice(0, 12);
+    else return { ok: false, rota: "listar_modelos",
+      codigo: r.status, modelos_liberados: [],
+      motivo: motivoGemini(r.status, dados) };
+  } catch {
+    return { ok: false, rota: "listar_modelos",
+      codigo: null, modelos_liberados: [],
+      motivo: "sem falar com a Google" };
+  }
+  const candidatos = [...new Set([
+    ...MODELOS_NOVOS.filter((m) =>
+      modelosLiberados.includes(m)),
+    ...modelosLiberados.filter((m) =>
+      /flash/.test(m) && !/image|tts|live/.test(m)),
+  ])].slice(0, 3);
+  for (const modelo of candidatos) {
+    try {
+      const controle = new AbortController();
+      const relogio = setTimeout(() => controle.abort(), tetoMs);
+      const r = await fetch(
+        "https://generativelanguage.googleapis.com" +
+        "/v1beta/interactions",
+        { method: "POST", signal: controle.signal,
+          headers: cabecalho,
+          body: JSON.stringify({ model: modelo,
+            input: "Responda apenas: ok" }) });
+      clearTimeout(relogio);
+      if (r.ok)
+        return { ok: true, rota: "interactions", modelo,
+          codigo: 200, modelos_liberados: modelosLiberados };
+    } catch { /* tenta o proximo modelo */ }
+  }
+  return { ok: false, rota: "interactions", codigo: null,
+    modelos_liberados: modelosLiberados,
+    motivo: modelosLiberados.length
+      ? "chave lista " + modelosLiberados.length +
+        " modelos flash, mas interactions nao respondeu"
+      : "chave nao listou modelo flash" };
+}
+async function testarBibliotecarioGemini() {
+  const [primeira, segunda] = chavesGemini();
+  const testarUma = async (info) => {
+    let r = await chamarGeminiComChave(
+      "Responda apenas: ok", 60000, info);
+    if (!r.ok && !r.codigo && !r.sem_chave)
+      r = await chamarGeminiComChave(
+        "Responda apenas: ok", 60000, info);
+    if (r.ok)
+      return { ok: true, qual: info.qual,
+        variavel: info.variavel, modelo: r.modelo,
+        rota: "generateContent", codigo: 200,
+        recado: info.qual + " chave (" + info.variavel +
+          ") respondeu de verdade, modelo " + r.modelo };
+    if (r.sem_chave)
+      return { ok: false, qual: info.qual,
+        variavel: info.variavel, sem_chave: true,
+        codigo: null, motivo: r.recado, recado: r.recado };
+    const reserva = await reservaRotasGemini(info);
+    if (reserva && reserva.ok)
+      return { ok: true, qual: info.qual,
+        variavel: info.variavel, modelo: reserva.modelo,
+        rota: reserva.rota, codigo: 200,
+        modelos_liberados: reserva.modelos_liberados,
+        recado: info.qual + " chave (" + info.variavel +
+          ") respondeu pela rota " + reserva.rota +
+          ", modelo " + reserva.modelo };
+    return { ok: false, qual: info.qual,
+      variavel: info.variavel, sem_chave: false,
+      status: r.status || null, codigo: r.codigo || null,
+      motivo: r.motivo || r.recado, recado: r.recado,
+      reserva: reserva ? { rota: reserva.rota,
+        codigo: reserva.codigo,
+        motivo: reserva.motivo || null,
+        modelos_liberados: reserva.modelos_liberados } : null };
+  };
+  const resultadoPrimeira = await testarUma(primeira);
+  const resultadoSegunda = await testarUma(segunda);
+  const algumaOk = resultadoPrimeira.ok || resultadoSegunda.ok;
+  const resumo = (x) => x.ok ? "ok (" + x.rota + ")"
+    : x.sem_chave ? "sem chave"
+    : "erro " + (x.codigo || "tempo");
+  return { ok: algumaOk,
+    sem_chave: resultadoPrimeira.sem_chave &&
+      resultadoSegunda.sem_chave,
+    modelo: algumaOk
+      ? (resultadoPrimeira.modelo || resultadoSegunda.modelo)
+      : null,
+    primeira: resultadoPrimeira, segunda: resultadoSegunda,
+    recado: "primeira chave: " + resumo(resultadoPrimeira) +
+      "; segunda chave: " + resumo(resultadoSegunda) };
+}
+module.exports = { ...module.exports, reservaRotasGemini,
+  testarBibliotecarioGemini };
