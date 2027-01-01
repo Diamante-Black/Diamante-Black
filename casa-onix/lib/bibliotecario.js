@@ -240,7 +240,13 @@ async function inventarioConjunto(docs, nivel) {
   try { daCasa = await buscarInventarioCasa(nivel); }
   catch (erro) { falhaCasa = erro.message; }
   const juntos = [];
+  const tetoInv = { publico: 0, familia: 1,
+    so_pai: 2 }[nivel] ?? 0;
   const entrar = (doc, origem) => {
+    // Defesa: titulo acima do nivel nao entra, mesmo
+    // se a Casa devolver lista maior que o pedido.
+    if (doc.nivel && ({ publico: 0, familia: 1,
+        so_pai: 2 }[doc.nivel] ?? 2) > tetoInv) return;
     const nome = nomeBonito(doc.titulo);
     const chave = chaveTitulo(nome);
     const atual = juntos.find((d) => d.chave === chave);

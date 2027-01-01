@@ -998,6 +998,10 @@ function niveisAte(teto) {
 // Pedacos de UM documento, direto pelo indice.
 Armario.prototype.pedacosDoDocumento = async function (
     documentoId, opcoes = {}) {
+  const tetoCtx = contextoAtual().nivel
+    ? (NIVEIS[contextoAtual().nivel] ?? 0) : null;
+  const filtraCtx = (lista) => tetoCtx === null ? lista
+    : lista.filter((p) => (NIVEIS[p.nivel] ?? 2) <= tetoCtx);
   const limite = opcoes.limite || 0;
   if (this.db) {
     let cursor = this.col("pedacos")
@@ -1008,29 +1012,33 @@ Armario.prototype.pedacosDoDocumento = async function (
       .sort({ ordem: opcoes.direcao === -1 ? -1 : 1 });
     if (opcoes.pular) cursor = cursor.skip(opcoes.pular);
     if (limite) cursor = cursor.limit(limite);
-    return cursor.batchSize(200).toArray();
+    return filtraCtx(await cursor.batchSize(200).toArray());
   }
   let lista = this.pedacos
     .filter((p) => p.documento_id === documentoId)
     .sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
   if (opcoes.direcao === -1) lista = lista.reverse();
   if (opcoes.pular) lista = lista.slice(opcoes.pular);
-  return limite ? lista.slice(0, limite) : lista;
+  return filtraCtx(limite ? lista.slice(0, limite) : lista);
 };
 // Pagina direta: so os pedacos daquela pagina daquele
 // livro, pelo indice documento_id + pagina + ordem.
 Armario.prototype.pedacosDaPagina = async function (
     documentoId, pagina) {
+  const tetoCtx = contextoAtual().nivel
+    ? (NIVEIS[contextoAtual().nivel] ?? 0) : null;
+  const filtraCtx = (lista) => tetoCtx === null ? lista
+    : lista.filter((p) => (NIVEIS[p.nivel] ?? 2) <= tetoCtx);
   if (this.db)
-    return this.col("pedacos")
+    return filtraCtx(await this.col("pedacos")
       .find({ documento_id: documentoId, pagina })
       .project({ documento_id: 1, titulo: 1, texto: 1,
         nivel: 1, ordem: 1, pagina: 1 })
-      .sort({ ordem: 1 }).batchSize(50).toArray();
-  return this.pedacos
+      .sort({ ordem: 1 }).batchSize(50).toArray());
+  return filtraCtx(this.pedacos
     .filter((p) => p.documento_id === documentoId &&
       p.pagina === pagina)
-    .sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+    .sort((a, b) => (a.ordem || 0) - (b.ordem || 0)));
 };
 // Resumo das paginas marcadas de um livro sem trazer
 // texto nenhum: quantos pedacos marcados e maior pagina.

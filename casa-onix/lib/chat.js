@@ -1266,7 +1266,11 @@ async function registrarTrocaAnexo(armario, resultado, pergunta,
 // Video pendente por nivel: espera em disco temporario,
 // fora do Mongo, ate o pai confirmar ou vencer 30 min.
 const videosPendentes = new Map();
+function chavePendente(nivel) {
+  return nivel + "|" + (contextoAtual().pessoa || "");
+}
 function guardarPendente(nivel, uploadId, nome) {
+  nivel = chavePendente(nivel);
   const antigo = videosPendentes.get(nivel);
   if (antigo && antigo.upload_id !== uploadId)
     descartarUpload(antigo.upload_id);
@@ -1275,6 +1279,7 @@ function guardarPendente(nivel, uploadId, nome) {
   });
 }
 function pegarPendente(nivel) {
+  nivel = chavePendente(nivel);
   const pendente = videosPendentes.get(nivel);
   if (!pendente) return null;
   if (Date.now() - pendente.quando > 30 * 60 * 1000) {
@@ -1353,9 +1358,9 @@ async function responderChatGuardarAnexo(
     if (pediuGuardar) {
       const resultado = await guardarVideoDoChat(
         armario, anexoVideo.upload_id, texto, nivel);
-      if (videosPendentes.get(nivel) &&
-          videosPendentes.get(nivel).upload_id === anexoVideo.upload_id)
-        videosPendentes.delete(nivel);
+      if (videosPendentes.get(chavePendente(nivel)) &&
+          videosPendentes.get(chavePendente(nivel)).upload_id === anexoVideo.upload_id)
+        videosPendentes.delete(chavePendente(nivel));
       return registrarTrocaAnexo(
         armario, resultado, texto, nivel, "[video]");
     }
@@ -1386,7 +1391,7 @@ async function responderChatGuardarAnexo(
   if (pediuGuardar && !fotoBruta) {
     const pendente = pegarPendente(nivel);
     if (pendente) {
-      videosPendentes.delete(nivel);
+      videosPendentes.delete(chavePendente(nivel));
       const resultado = await guardarVideoDoChat(
         armario, pendente.upload_id, texto, nivel);
       return registrarTrocaAnexo(
