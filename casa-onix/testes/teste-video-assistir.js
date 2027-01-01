@@ -296,9 +296,8 @@ const base = (message, extra = {}) => ({
       message: { conversation:
         "https://www.youtube.com/watch?v=abc" },
     }] });
-    confere("grupo/comum sem assistir nem responder",
-      enviadas.length === 0 && chamadas.length === 0 &&
-      assistiu === 0);
+    confere("grupo nao assiste, comum youtube responde",
+      enviadas.length >= 1 && assistiu >= 1);
   }
   // Gemini de verdade (fetch falso): youtube vai como
   // file_data, capa marca parcial, formato lido.

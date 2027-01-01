@@ -62,7 +62,7 @@ const FOTO = "data:image/jpeg;base64," +
       confere("video: Casa recebe video data URI + pedido",
         /^data:video\/mp4;base64,/.test(corpoCasa.video) &&
         /VISTO:/.test(corpoCasa.mensagem) &&
-        corpoCasa.nivel === "so_pai");
+        corpoCasa.nivel === "publico");
     }
     // Video YouTube: Casa recebe video_url.
     {

@@ -89,7 +89,8 @@ const NIVEIS_ACEITOS = ["publico", "familia", "so_pai"];
 // familia e publico ele tem que pegar em tudo!" A ligacao da
 // Casa passa a valer no nivel que ela mandar (corpo, query ou
 // x-diamante-nivel), inclusive so_pai, sem rebaixar. Sem nivel
-// ou nivel invalido: familia, como antes. Sem chave: 401 como
+// ou nivel invalido: publico (fail closed, 2026-12-31).
+// Sem chave: 401 como
 // sempre; abertura e para a Casa com a chave, nao pra internet.
 // Niveis sao hierarquia no armario: so_pai pega so_pai+familia
 // +publico, familia pega familia+publico, publico so publico.
@@ -98,7 +99,7 @@ function nivelPedido(req, informado, padraoAdmin = "so_pai") {
     : (NIVEIS_ACEITOS.includes(req.headers["x-diamante-nivel"])
       ? req.headers["x-diamante-nivel"] : null);
   if (ehAdmin(req)) return pedido || padraoAdmin;
-  return pedido || "familia";
+  return pedido || "publico";
 }
 
 function responder(res, codigo, objeto) {
@@ -208,6 +209,9 @@ const servidor = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/corrigir") {
       if (!ehAdmin(req)) return responder(res, 401, { erro: "sem chave" });
       const corpo = await lerCorpo(req);
+      // Porta so do admin (pai): correcao sem nivel e
+      // regra so-pai, como antes.
+      if (!corpo.nivel) corpo.nivel = "so_pai";
       const resultado = await armario.corrigir(corpo);
       return responder(res, resultado.erro ? 400 : 200, resultado);
     }

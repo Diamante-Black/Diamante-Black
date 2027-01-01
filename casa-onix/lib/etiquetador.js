@@ -19,7 +19,7 @@
 const CODIGO_EXT = /\.(js|jsx|ts|tsx|json|html|css|py|kt|go|rs|java|c|cpp|sh|yml|yaml)$/i;
 
 function ehReacao(pergunta) {
-  return /^\s*\[reacao do pai\b/i.test(String(pergunta || ""));
+  return /^\s*\[reacao (do pai|de usuario comum)\b/i.test(String(pergunta || ""));
 }
 
 function emojiDaReacao(pergunta) {

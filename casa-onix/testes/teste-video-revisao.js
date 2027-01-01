@@ -58,7 +58,7 @@ function dimensoes(caminho) {
       Buffer.isBuffer(registro.dados) &&
       registro.dados.equals(bytes) &&
       registro.dados_base64 === undefined);
-    const lido = await armario.obterVideo(guardado.video.id);
+    const lido = await armario.obterVideo(guardado.video.id, "so_pai");
     prova("binario devolvido igual ao guardado",
       lido && lido.dados.equals(bytes));
     const lista = await armario.listarVideos("so_pai");
@@ -68,7 +68,7 @@ function dimensoes(caminho) {
 
     // Como o Mongo devolve: Binary com o Buffer em .buffer.
     registro.dados = { buffer: bytes };
-    const lidoBinary = await armario.obterVideo(guardado.video.id);
+    const lidoBinary = await armario.obterVideo(guardado.video.id, "so_pai");
     prova("leitura aceita Binary do Mongo (.buffer)",
       lidoBinary && lidoBinary.dados.equals(bytes));
 
@@ -81,7 +81,7 @@ function dimensoes(caminho) {
       data_entrada: new Date().toISOString(), estado: "ativo",
       dados_base64: bytes.toString("base64"),
     });
-    const lidoAntigo = await armario.obterVideo("video-antigo");
+    const lidoAntigo = await armario.obterVideo("video-antigo", "so_pai");
     prova("video antigo em base64 continua lendo",
       lidoAntigo && lidoAntigo.dados.equals(bytes));
     const lista2 = await armario.listarVideos("so_pai");

@@ -185,8 +185,9 @@ const msgTexto = (de, texto) => ({
       "Texto do comum."));
     await whats.receber(msgCitada(
       "123456789@g.us", "leia aí pra mim", "Texto do grupo."));
-    confere("comum e grupo: sem leitura nem resposta",
-      enviadas.length === 0);
+    confere("comum le citado dele, grupo nao",
+      enviadas.length === 1 &&
+      enviadas.some((e) => e.ptt));
   }
 
   console.log(passou + "/" + total);

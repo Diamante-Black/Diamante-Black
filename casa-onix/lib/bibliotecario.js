@@ -437,10 +437,20 @@ async function responderGenero(armario, pergunta, nivel) {
     },
   };
   try {
-    const registro = await armario.registrarTrocaChat({
-      pergunta, resposta, nivel,
-      origem: resultado.origem_resposta,
-    });
+    const ctxBib = contextoAtual();
+    let registro;
+    if (ctxBib.segurarHistorico &&
+        !ctxBib.gravandoHistorico) {
+      ctxBib.pendenteHistorico = { pergunta, resposta,
+        nivel, origem: resultado.origem_resposta };
+      registro = { guardada: true, pendente: true,
+        total: 0 };
+    } else {
+      registro = await armario.registrarTrocaChat({
+        pergunta, resposta, nivel,
+        origem: resultado.origem_resposta,
+      });
+    }
     resultado.historico_guardado = registro.guardada;
     resultado.historico_trocas = registro.total;
   } catch (erro) {
@@ -625,7 +635,7 @@ function contarOcorrencias(textoLimpo, termo) {
 // so esta na Turquesa, trechos vem vazio e a origem
 // diz onde ele esta.
 async function buscarTrechosLivro(armario, pergunta,
-    nivel = "so_pai", limite = 6) {
+    nivel = "publico", limite = 6) {
   // Armario sem os metodos novos (teste antigo com
   // armario falso): cai pra busca que ele tiver, sem
   // derrubar a conversa.
@@ -797,7 +807,7 @@ function trechoDaPagina(texto, pedido) {
   return limpoTexto.slice(0, 900);
 }
 async function responderPagina(armario, pergunta,
-    nivel = "so_pai") {
+    nivel = "publico") {
   const pedido = paginaPedida(pergunta);
   if (!pedido) return null;
   if (typeof armario.documentosPorNivel !== "function" ||
@@ -1412,7 +1422,7 @@ async function recuperarPaginasGuardadas(armario, doc) {
   return segmentos.length >= 10 ? segmentos : [];
 }
 async function responderPaginaRecuperando(armario, pergunta,
-    nivel = "so_pai") {
+    nivel = "publico") {
   const resultado = await responderPaginaSemRecuperar(
     armario, pergunta, nivel);
   if (!resultado ||
@@ -1518,7 +1528,7 @@ async function paginasRecuperadasDireto(armario, doc) {
   return paginas;
 }
 async function responderPaginaDireto(armario, pergunta,
-    nivel = "so_pai") {
+    nivel = "publico") {
   const pedido = paginaPedida(pergunta);
   if (!pedido) return null;
   if (typeof armario.pedacosDaPagina !== "function" ||
@@ -1628,7 +1638,7 @@ function pontuarCandidatos(candidatos, termos) {
   });
 }
 async function buscarTrechosDireto(armario, pergunta,
-    nivel = "so_pai", limite = 6) {
+    nivel = "publico", limite = 6) {
   if (typeof armario.pedacosDoDocumento !== "function" ||
       typeof armario.documentosPorNivel !== "function")
     return buscarTrechosVarrendo(

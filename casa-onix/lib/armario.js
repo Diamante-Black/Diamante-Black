@@ -1,6 +1,21 @@
 // Armario do Onix: MongoDB novo quando MONGODB_URI existe;
 // sem URI, memoria local so para teste, dito com honestidade.
 const crypto = require("crypto");
+const { AsyncLocalStorage } = require("async_hooks");
+// Contexto da conversa (2026-12-31, comum no WhatsApp):
+// pessoa e nivel viajam junto da chamada, sem misturar
+// historico de um com outro nem gravar troca dobrada.
+const contextoConversa = new AsyncLocalStorage();
+function comContextoConversa(ctx, fn) {
+  return contextoConversa.run(ctx || {}, fn);
+}
+function contextoAtual() { return contextoConversa.getStore() || {}; }
+function entrarContextoConversa(ctx) {
+  contextoConversa.enterWith(ctx || {});
+}
+function nivelSeguro(nivel) {
+  return NIVEIS[nivel] !== undefined ? nivel : "publico";
+}
 
 const NIVEIS = { publico: 0, familia: 1, so_pai: 2 };
 const SEGREDO = /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
@@ -100,7 +115,7 @@ class Armario {
   }
 
   async corrigir({ errado, certo, nivel }) {
-    nivel = NIVEIS[nivel] !== undefined ? nivel : "so_pai";
+    nivel = nivelSeguro(nivel);
     errado = String(errado || "").slice(0, 1000);
     certo = String(certo || "").slice(0, 1000);
     if (!certo.trim()) return { erro: "correcao vazia" };
@@ -121,7 +136,7 @@ class Armario {
     return { regra };
   }
 
-  async buscar(pergunta, nivelQuemPergunta = "so_pai", limite = 6) {
+  async buscar(pergunta, nivelQuemPergunta = "publico", limite = 6) {
     const teto = NIVEIS[nivelQuemPergunta] ?? 0;
     const termos = palavras(pergunta);
     let candidatos;
@@ -230,7 +245,7 @@ class Armario {
     else this.imagens.push(imagem);
     return { duplicado: false, imagem: fichaImagem(imagem) };
   }
-  async listarImagens(nivelQuemPergunta = "so_pai", limite = 50) {
+  async listarImagens(nivelQuemPergunta = "publico", limite = 50) {
     const teto = NIVEIS[nivelQuemPergunta] ?? 0;
     const imagens = this.db
       ? await this.col("imagens").find({}).sort({ _id: -1 })
@@ -238,7 +253,7 @@ class Armario {
       : this.imagens.slice(-50).reverse();
     return imagens.filter((i) => (NIVEIS[i.nivel] ?? 2) <= teto).map(fichaImagem);
   }
-  async obterImagem(id, nivelQuemPergunta = "so_pai") {
+  async obterImagem(id, nivelQuemPergunta = "publico") {
     const teto = NIVEIS[nivelQuemPergunta] ?? 0;
     const imagem = this.db
       ? await this.col("imagens").findOne({ id })
@@ -248,7 +263,7 @@ class Armario {
   }
 
   // Item 3: busca no armario inteiro, em lotes, sem carregar tudo.
-  async buscarInteiro(pergunta, nivelQuemPergunta = "so_pai", limite = 6) {
+  async buscarInteiro(pergunta, nivelQuemPergunta = "publico", limite = 6) {
     const teto = NIVEIS[nivelQuemPergunta] ?? 0;
     const termos = palavras(pergunta).filter((p) => ![
       "quem", "qual", "quais", "onde", "quando", "como", "sobre",
@@ -282,7 +297,7 @@ class Armario {
       .map((r) => ({ errado: r.errado, certo: r.certo, nivel: r.nivel }));
     return { achados: melhores, regras };
   }
-  async documentosPorNivel(nivelQuemPergunta = "so_pai") {
+  async documentosPorNivel(nivelQuemPergunta = "publico") {
     const teto = NIVEIS[nivelQuemPergunta] ?? 0;
     const docs = [];
     if (this.db) {
@@ -295,7 +310,7 @@ class Armario {
     }
     return docs;
   }
-  async buscarImagem(pergunta, nivelQuemPergunta = "so_pai") {
+  async buscarImagem(pergunta, nivelQuemPergunta = "publico") {
     const teto = NIVEIS[nivelQuemPergunta] ?? 0;
     const termos = palavras(pergunta);
     let melhor = null;
@@ -360,14 +375,17 @@ function formatoDe(d) {
   const achou = nome.match(/\.([a-z0-9]+)$/i);
   return achou ? achou[1].toLowerCase() : "texto";
 }
-Armario.prototype.documentosFiltrados = async function (nivelQuemPergunta) {
-  const docs = nivelQuemPergunta
-    ? await this.documentosPorNivel(nivelQuemPergunta)
-    : (await this.documentosPorNivel("so_pai")).reverse();
+Armario.prototype.documentosFiltrados = async function (
+    nivelQuemPergunta = "publico") {
+  // null explicito = admin sem nivel, ve todos (so a
+  // rota admin passa null); sem nivel = publico.
+  const docs = nivelQuemPergunta === null
+    ? (await this.documentosPorNivel("so_pai")).reverse()
+    : await this.documentosPorNivel(nivelQuemPergunta);
   return docs.map((d) => ({ ...d, formato: formatoDe(d) }));
 };
 Armario.prototype.buscarComImagem = async function (
-  pergunta, nivelQuemPergunta = "familia", limite = 6) {
+  pergunta, nivelQuemPergunta = "publico", limite = 6) {
   const resultado = await this.buscar(pergunta, nivelQuemPergunta, limite);
   if (!resultado.achados.length) return resultado;
   const imagens = await this.listarImagens(nivelQuemPergunta, 50);
@@ -401,7 +419,9 @@ function fichaImagem(i) {
   };
 }
 
-module.exports = { Armario, NIVEIS };
+module.exports = { Armario, NIVEIS, nivelSeguro,
+  comContextoConversa, contextoAtual,
+  entrarContextoConversa };
 
 // Historico de conversa 2026-12-30 (pedido do pai): ele quer
 // que o Diamante Black lembre do que ele mesmo falou, nao so
@@ -425,36 +445,70 @@ function fichaTroca(t) {
   return {
     id: t.id, pergunta: t.pergunta, resposta: t.resposta,
     nivel: t.nivel, origem: t.origem, data: t.data,
+    pessoa: t.pessoa || null,
   };
 }
-Armario.prototype.historicoChat = async function (nivel = "so_pai") {
-  nivel = NIVEIS[nivel] !== undefined ? nivel : "familia";
+function filtroHistorico(nivel, pessoa) {
+  if (pessoa === "pai")
+    return { nivel, $or: [{ pessoa: "pai" },
+      { pessoa: { $exists: false } }] };
+  if (pessoa) return { nivel, pessoa };
+  return { nivel, pessoa: { $exists: false } };
+}
+function trocaDaPessoa(t, nivel, pessoa) {
+  if (t.nivel !== nivel) return false;
+  if (pessoa === "pai") return !t.pessoa || t.pessoa === "pai";
+  if (pessoa) return t.pessoa === pessoa;
+  return !t.pessoa;
+}
+Armario.prototype.historicoChat = async function (nivel = "publico", pessoa) {
+  nivel = nivelSeguro(nivel);
+  pessoa = pessoa || contextoAtual().pessoa ||
+    (nivel === "so_pai" ? "pai" : null);
   if (this.db) {
     const trocas = await this.col("conversas_chat")
-      .find({ nivel }).sort({ _id: -1 })
+      .find(filtroHistorico(nivel, pessoa)).sort({ _id: -1 })
       .limit(TETO_TROCAS_HISTORICO).toArray();
     return trocas.reverse().map(fichaTroca);
   }
   if (!this.conversasChat) this.conversasChat = [];
-  return this.conversasChat.filter((t) => t.nivel === nivel)
+  return this.conversasChat
+    .filter((t) => trocaDaPessoa(t, nivel, pessoa))
     .slice(-TETO_TROCAS_HISTORICO).map(fichaTroca);
 };
 Armario.prototype.registrarTrocaChat = async function (
-  { pergunta, resposta, nivel, origem }) {
-  nivel = NIVEIS[nivel] !== undefined ? nivel : "familia";
+  { pergunta, resposta, nivel, origem, pessoa }) {
+  nivel = nivelSeguro(nivel);
+  const ctx = contextoAtual();
+  pessoa = pessoa || ctx.pessoa || null;
+  // Historico limpo: durante a resposta as camadas so
+  // deixam a troca pendente; quem grava e a ultima
+  // camada, uma vez so, ja com filtro/etiqueta finais.
+  if (ctx.segurarHistorico && !ctx.gravandoHistorico) {
+    const anterior = ctx.pendenteHistorico;
+    ctx.pendenteHistorico = { pergunta:
+      anterior && /^\[(foto|video)\]/.test(
+        String(anterior.pergunta || ""))
+        ? anterior.pergunta : pergunta,
+      resposta, nivel, origem, pessoa };
+    return { guardada: true, pendente: true,
+      total: (await this.historicoChat(nivel, pessoa)).length };
+  }
   const troca = {
     id: crypto.randomUUID(),
     pergunta: redigirSegredoHistorico(pergunta).slice(0, 2000),
     resposta: redigirSegredoHistorico(resposta).slice(0, 4000),
     nivel, origem: origem || "chat",
+    ...(pessoa ? { pessoa } : {}),
     data: new Date().toISOString(),
   };
   if (!troca.pergunta.trim() || !troca.resposta.trim())
-    return { guardada: false, total: (await this.historicoChat(nivel)).length };
+    return { guardada: false,
+      total: (await this.historicoChat(nivel, pessoa)).length };
   if (this.db) {
     await this.col("conversas_chat").insertOne(troca);
     const velhas = await this.col("conversas_chat")
-      .find({ nivel }).sort({ _id: -1 })
+      .find(filtroHistorico(nivel, pessoa)).sort({ _id: -1 })
       .skip(TETO_TROCAS_HISTORICO).project({ _id: 1 }).toArray();
     if (velhas.length)
       await this.col("conversas_chat")
@@ -462,26 +516,34 @@ Armario.prototype.registrarTrocaChat = async function (
   } else {
     if (!this.conversasChat) this.conversasChat = [];
     this.conversasChat.push(troca);
-    const doNivel = this.conversasChat.filter((t) => t.nivel === nivel);
-    if (doNivel.length > TETO_TROCAS_HISTORICO) {
-      const fora = new Set(doNivel
-        .slice(0, doNivel.length - TETO_TROCAS_HISTORICO)
+    const daPessoa = this.conversasChat
+      .filter((t) => trocaDaPessoa(t, nivel, pessoa));
+    if (daPessoa.length > TETO_TROCAS_HISTORICO) {
+      const fora = new Set(daPessoa
+        .slice(0, daPessoa.length - TETO_TROCAS_HISTORICO)
         .map((t) => t.id));
-      this.conversasChat = this.conversasChat.filter((t) => !fora.has(t.id));
+      this.conversasChat = this.conversasChat
+        .filter((t) => !fora.has(t.id));
     }
   }
-  return { guardada: true, total: (await this.historicoChat(nivel)).length };
+  return { guardada: true,
+    total: (await this.historicoChat(nivel, pessoa)).length };
 };
-Armario.prototype.limparHistoricoChat = async function (nivel = "so_pai") {
-  nivel = NIVEIS[nivel] !== undefined ? nivel : "familia";
+Armario.prototype.limparHistoricoChat = async function (
+    nivel = "publico", pessoa) {
+  nivel = nivelSeguro(nivel);
+  pessoa = pessoa || contextoAtual().pessoa ||
+    (nivel === "so_pai" ? "pai" : null);
   let apagadas = 0;
   if (this.db) {
-    const r = await this.col("conversas_chat").deleteMany({ nivel });
+    const r = await this.col("conversas_chat")
+      .deleteMany(filtroHistorico(nivel, pessoa));
     apagadas = r.deletedCount || 0;
   } else {
     if (!this.conversasChat) this.conversasChat = [];
     const antes = this.conversasChat.length;
-    this.conversasChat = this.conversasChat.filter((t) => t.nivel !== nivel);
+    this.conversasChat = this.conversasChat
+      .filter((t) => !trocaDaPessoa(t, nivel, pessoa));
     apagadas = antes - this.conversasChat.length;
   }
   return { limpo: true, nivel, apagadas };
@@ -547,7 +609,7 @@ Armario.prototype.guardarVideo = async function (dados) {
   return { duplicado: false, video: fichaVideo(video) };
 };
 Armario.prototype.listarVideos = async function (
-  nivelQuemPergunta = "so_pai", limite = 50) {
+  nivelQuemPergunta = "publico", limite = 50) {
   const teto = NIVEIS[nivelQuemPergunta] ?? 0;
   const videos = this.db
     ? await this.col("videos").find({})
@@ -558,7 +620,7 @@ Armario.prototype.listarVideos = async function (
     .map(fichaVideo);
 };
 Armario.prototype.obterVideo = async function (
-  id, nivelQuemPergunta = "so_pai") {
+  id, nivelQuemPergunta = "publico") {
   const teto = NIVEIS[nivelQuemPergunta] ?? 0;
   const video = this.db
     ? await this.col("videos").findOne({ id })
@@ -572,7 +634,7 @@ Armario.prototype.obterVideo = async function (
   return { ficha: fichaVideo(video), dados };
 };
 Armario.prototype.buscarVideo = async function (
-  pergunta, nivelQuemPergunta = "so_pai") {
+  pergunta, nivelQuemPergunta = "publico") {
   const teto = NIVEIS[nivelQuemPergunta] ?? 0;
   const termos = palavras(pergunta).filter((p) => ![
     "manda", "cade", "mostra", "quero", "video", "videos",
@@ -813,7 +875,7 @@ Armario.prototype.paraCadaPedaco = async function (fn) {
 // dele, aqui sem depender do lib/rag.js que nao veio).
 // Respeita nivel: quem nao alcanca, nao baixa.
 Armario.prototype.textoInteiro = async function (
-    documentoId, nivelQuemPergunta = "so_pai") {
+    documentoId, nivelQuemPergunta = "publico") {
   const teto = NIVEIS[nivelQuemPergunta] ?? 0;
   const doc = this.db
     ? await this.col("documentos").findOne({ id: documentoId })
@@ -837,7 +899,7 @@ Armario.prototype.textoInteiro = async function (
 // sem marca igual, nao entrega imagem nenhuma.
 const buscarImagemOriginal = Armario.prototype.buscarImagem;
 Armario.prototype.buscarImagem = async function (
-    pergunta, nivelQuemPergunta = "so_pai") {
+    pergunta, nivelQuemPergunta = "publico") {
   const achou = limpoTexto(pergunta)
     .match(/pagina\s*(?:numero\s*)?(\d{1,5})/);
   const imagem = await buscarImagemOriginal.call(
@@ -889,7 +951,7 @@ const INDICES_ARMARIO = [
   ["videos", { impressao_digital: 1 }],
   ["videos", { nivel: 1 }],
   ["regras", { nivel: 1, _id: -1 }],
-  ["conversas_chat", { nivel: 1, _id: -1 }],
+  ["conversas_chat", { nivel: 1, pessoa: 1, _id: -1 }],
   ["gemini_uso", { dia: 1 }],
 ];
 Armario.prototype.garantirIndices = async function () {
@@ -1032,7 +1094,7 @@ Armario.prototype.candidatosTexto = async function (
 // caminho antigo em lotes continua valendo.
 const buscarInteiroVarrendo = Armario.prototype.buscarInteiro;
 Armario.prototype.buscarInteiro = async function (
-    pergunta, nivelQuemPergunta = "so_pai", limite = 6) {
+    pergunta, nivelQuemPergunta = "publico", limite = 6) {
   if (!this.db)
     return buscarInteiroVarrendo.call(
       this, pergunta, nivelQuemPergunta, limite);
@@ -1073,7 +1135,7 @@ Armario.prototype.buscarInteiro = async function (
 const documentosPorNivelVarrendo =
   Armario.prototype.documentosPorNivel;
 Armario.prototype.documentosPorNivel = async function (
-    nivelQuemPergunta = "so_pai") {
+    nivelQuemPergunta = "publico") {
   if (!this.db)
     return documentosPorNivelVarrendo.call(
       this, nivelQuemPergunta);
@@ -1139,7 +1201,7 @@ Armario.prototype.usoBanco = async function (incluirUltimos) {
 const VAZIAS = new Set(["que", "qual", "quais", "quem", "como", "onde",
   "quando", "sobre", "pai", "voce", "uma", "com", "para", "por", "tem",
   "nao", "sim", "meu", "seu", "teu", "isso", "esse", "essa"]);
-Armario.prototype.regrasPara = async function (pergunta, nivel = "so_pai") {
+Armario.prototype.regrasPara = async function (pergunta, nivel = "publico") {
   const teto = NIVEIS[nivel] ?? 0;
   const termos = [...new Set(palavras(pergunta)
     .filter((p) => !VAZIAS.has(p)).map(raiz))];
@@ -1162,7 +1224,7 @@ Armario.prototype.regrasPara = async function (pergunta, nivel = "so_pai") {
 // Ensinamentos guardados (regras), do mais antigo pro
 // mais novo: o ultimo da lista e o ultimo ensinado.
 Armario.prototype.listarEnsinamentos = async function (
-    nivel = "so_pai", limite = 100) {
+    nivel = "publico", limite = 100) {
   const teto = NIVEIS[nivel] ?? 0;
   const regras = this.db
     ? await this.col("regras").find(
@@ -1199,7 +1261,7 @@ Armario.prototype.apagarEnsinamento = async function (regra) {
 };
 const buscarInteiroSemRegras = Armario.prototype.buscarInteiro;
 Armario.prototype.buscarInteiro = async function (
-    pergunta, nivel = "so_pai", limite = 6) {
+    pergunta, nivel = "publico", limite = 6) {
   const r = await buscarInteiroSemRegras.call(this, pergunta, nivel, limite);
   const regras = await this.regrasPara(pergunta, nivel).catch(() => []);
   return regras.length

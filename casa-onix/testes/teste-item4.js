@@ -86,8 +86,10 @@ servidor.listen(0, async () => {
       d.titulo === "regras.txt" && d.formato === "txt"));
 
   const docsSemNivel = await get("/documentos", ligacao);
-  confere("ligacao sem nivel em /documentos ve familia+publico",
-    docsSemNivel.corpo.documentos.length === 2 &&
+  confere("ligacao sem nivel em /documentos so publico",
+    docsSemNivel.corpo.documentos.length === 1 &&
+    docsSemNivel.corpo.documentos.every(
+      (d) => d.nivel === "publico") &&
     !docsSemNivel.corpo.documentos.some((d) => d.nivel === "so_pai"));
 
   const imagensSoPai = await get("/imagens?nivel=so_pai", ligacao);
@@ -118,8 +120,8 @@ servidor.listen(0, async () => {
 
   const chatSemNivel = await post("/chat", ligacao,
     { pergunta: "quantos livros voce tem?" });
-  confere("chat da ligacao sem nivel conta familia+publico",
-    chatSemNivel.corpo.total_armario_onix === 2);
+  confere("chat da ligacao sem nivel conta so publico",
+    chatSemNivel.corpo.total_armario_onix === 1);
 
   const chatAdmin = await post("/chat", admin,
     { pergunta: "quantos livros voce tem?" });

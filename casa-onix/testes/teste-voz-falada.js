@@ -149,7 +149,8 @@ const msg = (de, texto, tipo) => ({
       dados: Buffer.from("OggS-voz") }));
     await whats.receber(msg("5571900000099@s.whatsapp.net",
       "fala em áudio"));
-    confere("comum: sem resposta nem voz", enviadas.length === 0);
+    confere("comum pedindo voz recebe audio",
+      enviadas.some((e) => e.ptt));
   }
 
   console.log(passou + "/" + total);

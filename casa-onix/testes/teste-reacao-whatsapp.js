@@ -170,8 +170,9 @@ const msgTexto = (de, texto) => ({
       "5571900000099@s.whatsapp.net", "❤️", "video1"));
     await whats.receber(msgReacao(
       "123456789@g.us", "❤️", "video1"));
-    confere("comum e grupo: reacao sem resposta",
-      enviadas.length === 0 && pedidos.length === 0);
+    confere("comum reacao responde, grupo nao",
+      enviadas.length === 1 && pedidos.length === 1 &&
+      /usuario comum/.test(pedidos[0]));
   }
 
   // Antigo intacto: texto comum do pai segue pro

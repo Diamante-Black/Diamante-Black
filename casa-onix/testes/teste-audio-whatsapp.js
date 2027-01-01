@@ -57,14 +57,14 @@ async function cenario() {
     pedidos.length === 2 &&
     enviados.some((e) => /🎙️ manda a pagina/.test(e.texto)));
   await w.receber({ type: "notify", messages: [msgAudio(COMUM)] });
-  confere("audio de comum sem resposta", pedidos.length === 2);
+  confere("audio de comum ouve e responde publico", pedidos.length === 3);
   await w.receber({ type: "notify",
     messages: [msgAudio(DONO, true)] });
-  confere("audio em grupo sem resposta", pedidos.length === 2);
+  confere("audio em grupo sem resposta", pedidos.length === 3);
   await w.receber({ type: "notify",
     messages: [msgAudio(DONO, false, 999)] });
   confere("audio grande: aviso honesto, sem transcrever",
-    pedidos.length === 2 &&
+    pedidos.length === 3 &&
     enviados.some((e) => /grande demais/.test(e.texto)));
   console.log(passou + "/" + total);
   if (passou !== total) process.exit(1);

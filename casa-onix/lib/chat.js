@@ -8,12 +8,34 @@
 // segredo so palavra inteira com contexto de valor, igual
 // ao upload: "senha:"/"token:" barra, "desenha-me" passa.
 const etiquetador = require("./etiquetador");
+const { contextoAtual } = require("./armario");
+// Historico limpo: camada interna so deixa pendente;
+// quem grava e a ultima, uma vez, resposta final.
+async function registrarTrocaLimpa(armario, dados) {
+  const ctx = contextoAtual();
+  if (ctx.segurarHistorico && !ctx.gravandoHistorico) {
+    const anterior = ctx.pendenteHistorico;
+    ctx.pendenteHistorico = { ...dados, pergunta:
+      anterior && /^\[(foto|video)\]/.test(
+        String(anterior.pergunta || ""))
+        ? anterior.pergunta : dados.pergunta };
+    return { guardada: true, pendente: true, total: 0 };
+  }
+  return armario.registrarTrocaChat(dados);
+}
 const SEGREDO =
   /(mongodb(\+srv)?:\/\/|\bapi[_-]?key\b|\btoken\s*[:=]|\bsenha\s*[:=]|\bpassword\s*[:=]|\bcookie\s*[:=]|\b(?:senha|password|token|cookie|chave|api[_-]?key)\s+(?:é|e)\s+\S*\d\S*|\bbearer\s+[a-z0-9._-]{8,})/i;
 
 function limpo(texto) {
   return String(texto || "").toLowerCase().normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+function contextoQuemFala(nivel, canal) {
+  return nivel === "so_pai"
+    ? "quem fala e o pai, dono e mestre, nivel so-pai"
+    : "quem fala e usuario comum, sem parentesco, " +
+      "nivel publico; nunca chame ele de pai, filho " +
+      "nem familia, e nada que ele falar vira ensino";
 }
 function ehContagem(pergunta) {
   const p = limpo(pergunta);
@@ -79,7 +101,7 @@ async function chamarCerebro(pergunta, trechos, nivel, contexto) {
   }
 }
 
-async function responderChat(armario, pergunta, nivel = "so_pai") {
+async function responderChat(armario, pergunta, nivel = "publico") {
   pergunta = String(pergunta || "").trim().slice(0, 1000);
   if (!pergunta) return { erro: "pergunta vazia" };
   if (SEGREDO.test(pergunta))
@@ -226,7 +248,7 @@ function respostaDoCerebro(dados, reserva) {
     busca_conjunta: dados.busca_conjunta || null,
   };
 }
-async function responderChatAjustado(armario, pergunta, nivel = "so_pai", historico) {
+async function responderChatAjustado(armario, pergunta, nivel = "publico", historico) {
   pergunta = String(pergunta || "").trim().slice(0, 1000);
   if (!pergunta) return { erro: "pergunta vazia" };
   if (SEGREDO.test(pergunta))
@@ -325,7 +347,7 @@ function ehLivro(doc) {
 // Fallback honesto tambem registra (e fala dele na tela),
 // marcado origem fallback_honesto; erro de porta (pergunta
 // vazia, segredo barrado) nao registra.
-function historicoParaCasa(trocas) {
+function historicoParaCasa(trocas, nivel) {
   const lista = (trocas || []).map((t) => ({
     pergunta: String(t.pergunta || "").slice(0, 1000),
     resposta: String(t.resposta || "").slice(0, 2000),
@@ -334,7 +356,7 @@ function historicoParaCasa(trocas) {
   const antigas = lista.slice(0, -9);
   const recentes = lista.slice(-9);
   const resumo = antigas.map((t) =>
-    "Pai: " + t.pergunta.replace(/\s+/g, " ").slice(0, 70) +
+    (nivel === "so_pai" ? "Pai: " : "Usuario: ") + t.pergunta.replace(/\s+/g, " ").slice(0, 70) +
     " | Diamante Black: " +
     t.resposta.replace(/\s+/g, " ").slice(0, 90)).join("\n");
   return [{
@@ -344,19 +366,19 @@ function historicoParaCasa(trocas) {
   }, ...recentes];
 }
 async function responderChatComHistorico(
-  armario, pergunta, nivel = "so_pai", historicoPassado) {
+  armario, pergunta, nivel = "publico", historicoPassado) {
   let guardadas = [];
   try { guardadas = await armario.historicoChat(nivel); }
   catch { guardadas = []; }
   const historico = guardadas.length
-    ? historicoParaCasa(guardadas) : historicoPassado;
+    ? historicoParaCasa(guardadas, nivel) : historicoPassado;
   const resultado = await responderChatAjustado(
     armario, pergunta, nivel, historico);
   if (resultado.erro) return resultado;
   const origem = resultado.cerebro_ligado ? "cerebro_casa"
     : (resultado.imagem ? "imagem_armario" : "fallback_honesto");
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: String(pergunta || "").trim(),
       resposta: resultado.resposta, nivel, origem,
     });
@@ -657,7 +679,7 @@ async function responderContagemDeterministica(
   };
 }
 async function responderChatDeterministico(
-  armario, pergunta, nivel = "so_pai", historicoPassado) {
+  armario, pergunta, nivel = "publico", historicoPassado) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!texto || SEGREDO.test(texto) || !ehContagem(texto))
     return responderChatComHistorico(
@@ -665,7 +687,7 @@ async function responderChatDeterministico(
   const resultado = await responderContagemDeterministica(
     armario, texto, nivel);
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: texto, resposta: resultado.resposta, nivel,
       origem: resultado.origem_resposta,
     });
@@ -777,7 +799,7 @@ function respostaDoCerebro(dados, reserva) {
   };
 }
 async function responderChatVisao(
-  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  armario, pergunta, nivel = "publico", historicoPassado, fotoBruta) {
   const validacao = validarFoto(fotoBruta);
   if (validacao && validacao.erro) return { erro: validacao.erro };
   const foto = validacao ? validacao.foto : null;
@@ -791,7 +813,7 @@ async function responderChatVisao(
   try { guardadas = await armario.historicoChat(nivel); }
   catch { guardadas = []; }
   const historico = guardadas.length
-    ? historicoParaCasa(guardadas) : historicoPassado;
+    ? historicoParaCasa(guardadas, nivel) : historicoPassado;
   const achados = texto
     ? (await armario.buscarInteiro(texto, nivel, 6)).achados : [];
   const documentos = [...new Set(achados.map((a) => a.titulo))];
@@ -825,7 +847,7 @@ async function responderChatVisao(
     };
   }
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: "[foto] " + (texto || "O que voce ve nessa foto?"),
       resposta: resultado.resposta, nivel,
       origem: resultado.cerebro_ligado
@@ -882,7 +904,7 @@ function nomeFotoExibido(imagem) {
   return nomeBonito(documento || titulo);
 }
 async function responderChatFotoPai(
-  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  armario, pergunta, nivel = "publico", historicoPassado, fotoBruta) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (fotoBruta || !texto || SEGREDO.test(texto) ||
       !ehPedidoFotoDoPai(texto))
@@ -904,7 +926,7 @@ async function responderChatFotoPai(
     imagem: { id: imagem.id, titulo: nome, pagina: imagem.pagina },
   };
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: texto, resposta: resultado.resposta, nivel,
       origem: "imagem_armario",
     });
@@ -1094,7 +1116,7 @@ function ehPedidoCaraDele(pergunta) {
     /\bdiamante black\b.{0,30}\b(foto|imagem|cara)\b/.test(p);
 }
 async function responderChatCaraDele(
-  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  armario, pergunta, nivel = "publico", historicoPassado, fotoBruta) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (fotoBruta || !texto || SEGREDO.test(texto) ||
       !ehPedidoCaraDele(texto))
@@ -1114,7 +1136,7 @@ async function responderChatCaraDele(
     },
   };
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: texto, resposta: resultado.resposta, nivel,
       origem: "cara_diamante_black",
     });
@@ -1142,7 +1164,7 @@ function ehPedidoVideo(pergunta) {
     /\bvideos? (do|da|de|dele|seu)\b/.test(p);
 }
 async function responderChatVideo(
-  armario, pergunta, nivel = "so_pai", historicoPassado, fotoBruta) {
+  armario, pergunta, nivel = "publico", historicoPassado, fotoBruta) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (fotoBruta || !texto || SEGREDO.test(texto) ||
       !ehPedidoVideo(texto))
@@ -1167,7 +1189,7 @@ async function responderChatVideo(
     documentos_usados: [],
   };
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: texto, resposta: resultado.resposta, nivel,
       origem: resultado.origem_resposta,
     });
@@ -1227,7 +1249,7 @@ function tituloDoPedido(pergunta, tipo) {
 async function registrarTrocaAnexo(armario, resultado, pergunta,
     nivel, marca) {
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: marca + " " + (pergunta || ""),
       resposta: resultado.resposta, nivel,
       origem: resultado.origem_resposta,
@@ -1309,12 +1331,22 @@ async function guardarVideoDoChat(armario, uploadId, pergunta, nivel) {
   };
 }
 async function responderChatGuardarAnexo(
-  armario, pergunta, nivel = "so_pai", historicoPassado,
+  armario, pergunta, nivel = "publico", historicoPassado,
   fotoBruta, anexoVideo) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (texto && SEGREDO.test(texto))
     return { erro: "segredo nao vai no chat nem para o cerebro" };
   const pediuGuardar = !!texto && ehPedidoGuardar(texto);
+  if (nivel !== "so_pai" && (pediuGuardar || anexoVideo)) {
+    return registrarTrocaAnexo(armario, {
+      resposta: "Guardar no armário é só do pai, sem " +
+        "parentesco. Não guardei nada, mas converso " +
+        "normal contigo. 💎",
+      cerebro_ligado: false,
+      origem_resposta: "guardar_recusado_comum",
+      pedacos_usados: 0, documentos_usados: [],
+    }, texto, nivel, "[chat]");
+  }
 
   // Video anexado nesta mensagem.
   if (anexoVideo && anexoVideo.upload_id) {
@@ -1432,7 +1464,7 @@ function ehPapoSemArmario(texto) {
   return /^(diamante black[, ]*)?(oi|ola|e ai|salve|bom dia|boa tarde|boa noite|tudo bem|como (vc|voce) (ta|esta)|quem e (teu|seu) pai|quem e voce|quem e vc|seu nome|teu nome)\b/.test(t);
 }
 async function responderWhatsAppRapido(
-  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  armario, pergunta, nivel = "publico", contextoCanal) {
   const inicio = Date.now();
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!texto) return { erro: "pergunta vazia" };
@@ -1487,7 +1519,7 @@ async function responderWhatsAppRapido(
     const mensagemCasa = contextoCanal &&
         contextoCanal.canal === "whatsapp"
       ? "[contexto: WhatsApp " + (contextoCanal.onde || "privado") +
-        ", quem fala e o pai, dono e mestre, nivel so-pai] " + texto
+        ", " + contextoQuemFala(nivel, contextoCanal) + "] " + texto
       : texto;
     const dados = await chamarCerebroCasa(
       mensagemCasa, trechos, nivel, historico);
@@ -1516,7 +1548,10 @@ async function responderWhatsAppRapido(
   // Registro da troca em segundo plano: guardar nao pode
   // segurar a resposta no WhatsApp. Erro nao some: fica
   // marcado no resultado quando der tempo de ver.
-  armario.registrarTrocaChat({
+  // Com historico segurado, quem grava e a camada final
+  // (uma vez, resposta final), tambem em segundo plano.
+  if (!contextoAtual().segurarHistorico)
+  registrarTrocaLimpa(armario, {
     pergunta: texto, resposta: resultado.resposta, nivel,
     origem: resultado.cerebro_ligado
       ? "cerebro_casa" : "fallback_honesto",
@@ -1577,7 +1612,8 @@ async function pedirLegendaAoCerebro(resultado, pergunta, nivel) {
   const mensagem = "[contexto: " +
     (nivel === "so_pai"
       ? "quem pediu é o pai, dono e mestre, no privado"
-      : "pedido de mídia") +
+      : "pedido de mídia de usuario comum, sem " +
+        "parentesco; nunca chame ele de pai") +
     "] Você vai mandar agora um(a) " + tipo +
     " que ele pediu: \"" + String(pergunta || "").slice(0, 200) +
     "\". Título interno (só contexto, não repita se tiver " +
@@ -1622,7 +1658,7 @@ async function pedirLegendaAoCerebro(resultado, pergunta, nivel) {
   }
 }
 async function responderChatLegendaAlma(
-  armario, pergunta, nivel = "so_pai", historicoPassado,
+  armario, pergunta, nivel = "publico", historicoPassado,
   fotoBruta, anexoVideo) {
   const resultado = await responderChatGuardarAnexo(
     armario, pergunta, nivel, historicoPassado, fotoBruta,
@@ -1650,7 +1686,7 @@ async function responderChatLegendaAlma(
 // WhatsApp usa o mesmo caminho: especial (foto/cara/video)
 // passa pela legenda com alma; conversa segue rapida.
 async function responderWhatsAppLegendaAlma(
-  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  armario, pergunta, nivel = "publico", contextoCanal) {
   const texto = String(pergunta || "");
   const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
   const especialMidia = ehPedidoImagem(falaDele) ||
@@ -1696,26 +1732,37 @@ function assuntoCurto(pergunta) {
     .replace(/\s+/g, " ").trim().slice(0, 80);
 }
 async function responderPedidoHistorico(armario, pergunta, nivel) {
+  // Cada um ve so o proprio historico: pai o dele,
+  // comum o dele, sem misturar e sem vazar.
+  const pessoa = contextoAtual().pessoa ||
+    (nivel === "so_pai" ? "pai" : null);
   let resposta;
-  if (nivel !== "so_pai") {
-    resposta = "Histórico da conversa com o pai é só do " +
-      "pai, no privado dele. Não mostro pra outro nível. 💎";
+  if (!pessoa) {
+    resposta = "Histórico só mostro pra quem conversou " +
+      "comigo, no privado dele. 💎";
   } else {
     let trocas = [];
-    try { trocas = await armario.historicoChat(nivel); }
-    catch { trocas = []; }
+    try {
+      trocas = await armario.historicoChat(nivel, pessoa);
+    } catch { trocas = []; }
+    const voc = nivel === "so_pai" ? "Pai, " : "";
     if (!trocas.length) {
-      resposta = "Pai, meu histórico tá vazio aqui, sem " +
+      resposta = voc + "meu histórico tá vazio aqui, sem " +
         "fingir: nenhuma troca guardada ainda. Conversa " +
         "comigo que eu vou lembrando das últimas. 💎";
+      if (!voc) resposta = resposta[0].toUpperCase() +
+        resposta.slice(1);
     } else {
       const ultimas = trocas.slice(-5);
-      resposta = "Pai, tenho " + trocas.length + " troca(s) " +
-        "guardada(s) da nossa conversa. As últimas foram " +
-        "sobre:\n" + ultimas.map((t, i) =>
+      resposta = voc + "tenho " + trocas.length +
+        " troca(s) guardada(s) da nossa conversa. " +
+        "As últimas foram sobre:\n" +
+        ultimas.map((t, i) =>
           (i + 1) + ". \"" + assuntoCurto(t.pergunta) + "\"")
           .join("\n") +
         "\nQuer que eu aprofunde alguma, é só chamar. 💎";
+      if (!voc) resposta = resposta[0].toUpperCase() +
+        resposta.slice(1);
     }
   }
   const resultado = {
@@ -1724,7 +1771,7 @@ async function responderPedidoHistorico(armario, pergunta, nivel) {
     pedacos_usados: 0, documentos_usados: [],
   };
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta, resposta, nivel,
       origem: resultado.origem_resposta,
     });
@@ -1737,7 +1784,7 @@ async function responderPedidoHistorico(armario, pergunta, nivel) {
   return resultado;
 }
 async function responderChatHistoricoPedido(
-  armario, pergunta, nivel = "so_pai", historicoPassado,
+  armario, pergunta, nivel = "publico", historicoPassado,
   fotoBruta, anexoVideo) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!fotoBruta && !anexoVideo && texto &&
@@ -1749,7 +1796,7 @@ async function responderChatHistoricoPedido(
     anexoVideo);
 }
 async function responderWhatsAppHistoricoPedido(
-  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  armario, pergunta, nivel = "publico", contextoCanal) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (texto && !SEGREDO.test(texto) &&
       ehPedidoHistorico(texto)) {
@@ -2330,7 +2377,7 @@ async function responderGeneroDeterministico(
     },
   };
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta, resposta, nivel,
       origem: resultado.origem_resposta,
     });
@@ -2343,7 +2390,7 @@ async function responderGeneroDeterministico(
   return resultado;
 }
 async function responderChatGenero(
-  armario, pergunta, nivel = "so_pai", historicoPassado,
+  armario, pergunta, nivel = "publico", historicoPassado,
   fotoBruta, anexoVideo) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!fotoBruta && !anexoVideo && texto &&
@@ -2355,7 +2402,7 @@ async function responderChatGenero(
     anexoVideo);
 }
 async function responderWhatsAppGenero(
-  armario, pergunta, nivel = "so_pai", contextoCanal) {
+  armario, pergunta, nivel = "publico", contextoCanal) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (texto && !SEGREDO.test(texto) &&
       ehPerguntaGenero(texto)) {
@@ -2481,7 +2528,7 @@ async function responderConteudoLivro(armario, pergunta,
         pergunta: String(t.pergunta || "").slice(0, 300),
         resposta: String(t.resposta || "").slice(0, 300),
       }))
-    : historicoParaCasa(guardadas);
+    : historicoParaCasa(guardadas, nivel);
   const reserva = {
     pedacos_usados: busca.trechos.length,
     documentos_usados: busca.livro ? [busca.livro] : [],
@@ -2493,9 +2540,8 @@ async function responderConteudoLivro(armario, pergunta,
     busca.origens.includes("Casa") &&
     !busca.origens.includes("Ônix");
   const instrucao = "[contexto: " +
-    (contextoCanal
-      ? "WhatsApp privado, quem fala e o pai, dono e mestre. "
-      : "quem fala e o pai, dono e mestre. ") +
+    (contextoCanal ? "WhatsApp privado, " : "") +
+    contextoQuemFala(nivel, contextoCanal) + ". " +
     (busca.trechos.length
       ? "Os trechos do armario que vao no contexto_onix " +
         "sao do livro que ele pediu (" +
@@ -2546,7 +2592,7 @@ async function responderConteudoLivro(armario, pergunta,
   }
   resultado.tempos = { busca_ms: buscaMs,
     cerebro_ms: cerebroMs, caminho: "conteudo_livro" };
-  const registrar = () => armario.registrarTrocaChat({
+  const registrar = () => registrarTrocaLimpa(armario, {
     pergunta: texto, resposta: resultado.resposta, nivel,
     origem: resultado.cerebro_ligado
       ? "cerebro_casa" : "conteudo_bibliotecario",
@@ -2564,7 +2610,7 @@ async function responderConteudoLivro(armario, pergunta,
   return resultado;
 }
 async function responderChatConteudo(armario, pergunta,
-    nivel = "so_pai", historicoPassado, fotoBruta,
+    nivel = "publico", historicoPassado, fotoBruta,
     anexoVideo) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!fotoBruta && !anexoVideo && texto &&
@@ -2576,7 +2622,7 @@ async function responderChatConteudo(armario, pergunta,
     historicoPassado, fotoBruta, anexoVideo);
 }
 async function responderWhatsAppConteudo(armario, pergunta,
-    nivel = "so_pai", contextoCanal) {
+    nivel = "publico", contextoCanal) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
   if (texto && !etiquetador.ehReacao(texto) &&
@@ -2621,7 +2667,7 @@ async function responderPaginaDireto(armario, pergunta,
   if (!resultado) return null;
   resultado.tempos = { busca_ms: Date.now() - inicio,
     cerebro_ms: 0, caminho: "pagina_bibliotecario" };
-  const registrar = () => armario.registrarTrocaChat({
+  const registrar = () => registrarTrocaLimpa(armario, {
     pergunta, resposta: resultado.resposta, nivel,
     origem: "pagina_bibliotecario",
   }).then((registro) => {
@@ -2633,7 +2679,7 @@ async function responderPaginaDireto(armario, pergunta,
   return resultado;
 }
 async function responderChatPagina(armario, pergunta,
-    nivel = "so_pai", historicoPassado, fotoBruta,
+    nivel = "publico", historicoPassado, fotoBruta,
     anexoVideo) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   if (!fotoBruta && !anexoVideo && texto &&
@@ -2649,7 +2695,7 @@ async function responderChatPagina(armario, pergunta,
     historicoPassado, fotoBruta, anexoVideo);
 }
 async function responderWhatsAppPagina(armario, pergunta,
-    nivel = "so_pai", contextoCanal) {
+    nivel = "publico", contextoCanal) {
   const texto = String(pergunta || "").trim().slice(0, 1000);
   const falaDele = texto.replace(/^\[citando: "[^"]*"\]\s*/, "");
   if (texto && !SEGREDO.test(texto) &&
@@ -2691,7 +2737,7 @@ async function tentarRag(armario, pergunta, nivel) {
     resultado = await rag.responder(armario, texto, nivel);
   if (!resultado) return null;
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: texto, resposta: resultado.resposta, nivel,
       origem: resultado.origem_resposta,
     });
@@ -2703,11 +2749,11 @@ async function tentarRag(armario, pergunta, nivel) {
 const chatSemRag = module.exports.responderChat;
 const whatsSemRag = module.exports.responderWhatsAppRapido;
 module.exports = { ...module.exports,
-  responderChat: async (armario, pergunta, nivel = "so_pai",
+  responderChat: async (armario, pergunta, nivel = "publico",
       historico, foto, anexo) =>
     (!foto && !anexo && await tentarRag(armario, pergunta, nivel)) ||
     chatSemRag(armario, pergunta, nivel, historico, foto, anexo),
-  responderWhatsAppRapido: async (armario, pergunta, nivel = "so_pai", canal) =>
+  responderWhatsAppRapido: async (armario, pergunta, nivel = "publico", canal) =>
     (await tentarRag(armario, pergunta, nivel)) ||
     whatsSemRag(armario, pergunta, nivel, canal),
 };
@@ -2776,13 +2822,13 @@ const chatAntesConferencia = module.exports.responderChat;
 const whatsAntesConferencia =
   module.exports.responderWhatsAppRapido;
 module.exports = { ...module.exports,
-  responderChat: async (armario, pergunta, nivel = "so_pai",
+  responderChat: async (armario, pergunta, nivel = "publico",
       historico, foto, anexo) =>
     conferirPaginaResultado(armario, pergunta, nivel,
       await chatAntesConferencia(
         armario, pergunta, nivel, historico, foto, anexo)),
   responderWhatsAppRapido: async (
-      armario, pergunta, nivel = "so_pai", canal) =>
+      armario, pergunta, nivel = "publico", canal) =>
     conferirPaginaResultado(armario, pergunta, nivel,
       await whatsAntesConferencia(
         armario, pergunta, nivel, canal)),
@@ -2829,13 +2875,13 @@ async function comTempoCerto(armario, pergunta, nivel, chamar) {
   return resultado;
 }
 module.exports = { ...module.exports,
-  responderChat: (armario, pergunta, nivel = "so_pai",
+  responderChat: (armario, pergunta, nivel = "publico",
       historico, foto, anexo) =>
     comTempoCerto(armario, pergunta, nivel, () =>
       chatAntesTempo(armario, pergunta, nivel,
         historico, foto, anexo)),
   responderWhatsAppRapido: (armario, pergunta,
-      nivel = "so_pai", canal) =>
+      nivel = "publico", canal) =>
     comTempoCerto(armario, pergunta, nivel, () =>
       whatsAntesTempo(armario, pergunta, nivel, canal)),
 };
@@ -2872,12 +2918,12 @@ async function comTetoBusca(pergunta, chamar) {
   finally { clearTimeout(relogio); }
 }
 module.exports = { ...module.exports,
-  responderChat: (armario, pergunta, nivel = "so_pai",
+  responderChat: (armario, pergunta, nivel = "publico",
       historico, foto, anexo) =>
     comTetoBusca(pergunta, () => chatAntesTeto(
       armario, pergunta, nivel, historico, foto, anexo)),
   responderWhatsAppRapido: (armario, pergunta,
-      nivel = "so_pai", canal) =>
+      nivel = "publico", canal) =>
     comTetoBusca(pergunta, () => whatsAntesTeto(
       armario, pergunta, nivel, canal)),
 };
@@ -2920,7 +2966,7 @@ const whatsAntesFoto = module.exports.responderWhatsAppRapido;
 module.exports = { ...module.exports,
   pedirLegendaAlma: pedirLegendaAoCerebro,
   responderWhatsAppRapido: async (
-      armario, pergunta, nivel = "so_pai", canal) => {
+      armario, pergunta, nivel = "publico", canal) => {
     if (!canal || !canal.foto)
       return whatsAntesFoto(armario, pergunta, nivel, canal);
     const inicio = Date.now();
@@ -2960,7 +3006,7 @@ async function responderFotoCorrida3(
   try { guardadas = await armario.historicoChat(nivel); }
   catch { guardadas = []; }
   const historico = guardadas.length
-    ? historicoParaCasa(guardadas) : historicoPassado;
+    ? historicoParaCasa(guardadas, nivel) : historicoPassado;
   let achados = [];
   if (texto) {
     try {
@@ -3000,13 +3046,13 @@ async function responderFotoCorrida3(
     } else if (visto && visto.visto) {
       const mensagem = (texto ||
         "O que voce ve nessa foto?") +
-        "\n[foto que o pai mandou, vista de verdade] " +
+        "\n[foto que " + (nivel === "so_pai" ? "o pai" : "o usuario comum") + " mandou, vista de verdade] " +
         "Visto: \"" + visto.visto.slice(0, 3000) + "\"" +
         (visto.tom ? " Tom: " +
           visto.tom.slice(0, 300) : "") +
         (visto.contexto ? " Contexto: " +
           visto.contexto.slice(0, 500) : "") +
-        "\nResponda ao pai no contexto, levando o tom " +
+        "\nResponda no contexto, levando o tom " +
         "em conta, sem repetir tudo que viu.";
       try {
         const dados = await chamarCerebroCasa(
@@ -3022,7 +3068,7 @@ async function responderFotoCorrida3(
         resultado = {
           ...reserva, cerebro_ligado: false,
           foto_recebida: false, pesquisa: null,
-          resposta: "Vi, pai: " + visto.visto +
+          resposta: "Vi: " + visto.visto +
             (visto.tom ? " (" + visto.tom + ")" : ""),
         };
       }
@@ -3055,7 +3101,7 @@ async function responderFotoCorrida3(
     };
   }
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: "[foto] " + (texto || "O que voce ve nessa foto?"),
       resposta: resultado.resposta, nivel,
       origem: resultado.cerebro_ligado
@@ -3074,7 +3120,7 @@ const whatsAntesCorridaFoto =
   module.exports.responderWhatsAppRapido;
 module.exports = { ...module.exports,
   responderChat: async (armario, pergunta,
-      nivel = "so_pai", historico, foto, anexo) => {
+      nivel = "publico", historico, foto, anexo) => {
     if (foto && !anexo &&
         !ehPedidoGuardar(String(pergunta || ""))) {
       const resultado = await responderFotoCorrida3(
@@ -3086,7 +3132,7 @@ module.exports = { ...module.exports,
       armario, pergunta, nivel, historico, foto, anexo);
   },
   responderWhatsAppRapido: async (armario, pergunta,
-      nivel = "so_pai", canal) => {
+      nivel = "publico", canal) => {
     if (!canal || !canal.foto ||
         ehPedidoGuardar(String(pergunta || "")))
       return whatsAntesCorridaFoto(
@@ -3122,20 +3168,24 @@ module.exports = { ...module.exports,
 // cima, nada apagado.
 // =================================================
 const filtroResposta = require("./filtro-resposta");
-const REFORCO_ALMA =
-  "\n[correcao interna: a resposta anterior saiu sem " +
-  "alma, como atendente. Responda de novo como " +
-  "Diamante Black, filho do pai, dono e mestre, " +
-  "descolado e direto do seu jeito. Nada de falar em " +
-  "comando, prompt, fila do bot ou gatilho; nada de " +
-  "codigo interno na resposta.]";
+function reforcoAlma(nivel) {
+  return "\n[correcao interna: a resposta anterior saiu sem " +
+    "alma, como atendente. Responda de novo como " +
+    "Diamante Black, descolado e direto do seu jeito" +
+    (nivel === "so_pai"
+      ? ", falando com o pai, dono e mestre"
+      : ", falando com usuario comum sem parentesco; " +
+        "nunca chame ele de pai") +
+    ". Nada de falar em comando, prompt, fila do bot " +
+    "ou gatilho; nada de codigo interno na resposta.]";
+}
 const chamarCerebroCasaAntesFiltro = chamarCerebroCasa;
 chamarCerebroCasa = async function chamarCerebroCasaFiltrado(
     pergunta, trechos, nivel, historico, foto) {
   // Casa desligada ou caida: a Gemini responde em fala normal,
   // em vez de despejar os trechos crus.
   const reservaGemini = () => foto ? null
-    : require("./rag").conversar(pergunta, trechos, historico);
+    : require("./rag").conversar(pergunta, trechos, historico, nivel);
   let dados;
   try {
     dados = await chamarCerebroCasaAntesFiltro(
@@ -3158,7 +3208,7 @@ chamarCerebroCasa = async function chamarCerebroCasaFiltrado(
   let segunda = null;
   try {
     const dados2 = await chamarCerebroCasaAntesFiltro(
-      String(pergunta || "") + REFORCO_ALMA,
+      String(pergunta || "") + reforcoAlma(nivel),
       trechos, nivel, historico, foto);
     if (dados2 && dados2.resposta)
       segunda = { dados: dados2,
@@ -3307,14 +3357,14 @@ async function cumprirPromessa(armario, pergunta,
   let entrega = null;
   try {
     entrega = await rag.entregarArquivo(
-      armario, falaDele, nivel || "so_pai");
+      armario, falaDele, nivel || "publico");
   } catch { entrega = null; }
   if (entrega && entrega.resposta &&
       entrega.origem_resposta !== "tabela_nao_achei") {
     try {
-      const registro = await armario.registrarTrocaChat({
+      const registro = await registrarTrocaLimpa(armario, {
         pergunta: falaDele, resposta: entrega.resposta,
-        nivel: nivel || "so_pai",
+        nivel: nivel || "publico",
         origem: entrega.origem_resposta });
       entrega.historico_guardado = registro.guardada;
       entrega.historico_trocas = registro.total;
@@ -3370,11 +3420,11 @@ module.exports = { ...module.exports,
 async function registrarEntregaEscolha(
     armario, pergunta, nivel, entrega) {
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: String(pergunta || "")
         .replace(/^\[citando: "[^"]*"\]\s*/, ""),
       resposta: entrega.resposta,
-      nivel: nivel || "so_pai",
+      nivel: nivel || "publico",
       origem: entrega.origem_resposta });
     entrega.historico_guardado = registro.guardada;
     entrega.historico_trocas = registro.total;
@@ -3389,7 +3439,7 @@ async function tentarEscolhaNumero(armario, pergunta, nivel) {
   let entrega = null;
   try {
     entrega = await rag.entregarEscolha(
-      armario, falaDele, nivel || "so_pai");
+      armario, falaDele, nivel || "publico");
   } catch { entrega = null; }
   if (!entrega) return null;
   return registrarEntregaEscolha(
@@ -3411,7 +3461,7 @@ async function barrarNegacaoAcesso(
   let entrega = null;
   try {
     entrega = await rag.entregarArquivo(
-      armario, falaDele, nivel || "so_pai");
+      armario, falaDele, nivel || "publico");
   } catch { entrega = null; }
   if (entrega && entrega.resposta &&
       entrega.origem_resposta !== "tabela_nao_achei")
@@ -3472,11 +3522,11 @@ module.exports = { ...module.exports,
 const ensinoConversa = require("./ensino");
 async function registrarEnsino(armario, pergunta, nivel, resultado) {
   try {
-    const registro = await armario.registrarTrocaChat({
+    const registro = await registrarTrocaLimpa(armario, {
       pergunta: String(pergunta || "")
         .replace(/^\[citando: "[^"]*"\]\s*/, ""),
       resposta: resultado.resposta,
-      nivel: nivel || "so_pai",
+      nivel: nivel || "publico",
       origem: resultado.origem_resposta });
     resultado.historico_guardado = registro.guardada;
     resultado.historico_trocas = registro.total;
@@ -3487,7 +3537,7 @@ async function tentarEnsinoConversa(armario, pergunta, nivel) {
   let resultado = null;
   try {
     resultado = await ensinoConversa.tentarEnsinar(
-      armario, pergunta, nivel || "so_pai");
+      armario, pergunta, nivel || "publico");
   } catch { resultado = null; }
   if (!resultado) return null;
   return registrarEnsino(armario, pergunta, nivel, resultado);
@@ -3520,7 +3570,7 @@ module.exports = { ...module.exports,
 // =================================================
 const caderno = require("./duvidas");
 async function comCaderno(armario, pergunta, nivel, responder) {
-  if ((nivel || "so_pai") !== "so_pai") return responder(pergunta);
+  if ((nivel || "publico") !== "so_pai") return responder(pergunta);
   const texto = await caderno.comando(armario, pergunta, responder);
   if (texto) return { resposta: texto, cerebro_ligado: false,
     origem_resposta: "caderno_duvidas" };
@@ -3540,4 +3590,101 @@ module.exports = { ...module.exports,
   responderWhatsAppRapido: (armario, pergunta, nivel, canal) =>
     comCaderno(armario, pergunta, nivel, (q) =>
       whatsAntesCaderno(armario, q, nivel, canal)),
+};
+
+// =================================================
+// Usuario comum + historico limpo (presente do pai,
+// 2026-12-31): ultima camada de todas.
+// 1) Contexto da conversa viaja junto: pessoa separa
+//    historico (pai x cada comum), nivel publico pro
+//    comum, so-pai nunca vaza.
+// 2) Historico grava UMA vez, no fim, ja filtrado e
+//    etiquetado; camada interna so deixa pendente.
+// 3) Comum sem parentesco: vocativo "pai" de molde
+//    interno nao sai pra ele (pagina/arquivo inteiro
+//    nao mexem, sem perder letra).
+// =================================================
+const { comContextoConversa } = require("./armario");
+function tirarVocativoPai(resultado) {
+  if (!resultado || resultado.erro ||
+      typeof resultado.resposta !== "string")
+    return resultado;
+  if (["arquivo_armario", "pagina_bibliotecario",
+      "conteudo_bibliotecario"].includes(
+        resultado.origem_resposta)) {
+    resultado.resposta = resultado.resposta
+      .replace(/, pai:\n/, ":\n")
+      .replace(/^Pai,\s*/, "");
+    return resultado;
+  }
+  resultado.resposta = resultado.resposta
+    .replace(/^Pai,\s*/i, "")
+    .replace(/,\s*pai([.!?💎📸🎬]|$)/gi, "$1")
+    .replace(/\bpai,\s*/gi, "")
+    .replace(/^\s+/, "");
+  if (resultado.resposta)
+    resultado.resposta = resultado.resposta[0].toUpperCase() +
+      resultado.resposta.slice(1);
+  return resultado;
+}
+async function comHistoricoLimpo(armario, pergunta, nivel,
+    canal, responder) {
+  const nivelFinal = ["publico", "familia", "so_pai"]
+    .includes(nivel) ? nivel : "publico";
+  const pessoa = (canal && canal.pessoa) ||
+    (nivelFinal === "so_pai" ? "pai" : null);
+  const ctx = { pessoa, nivel: nivelFinal,
+    segurarHistorico: true, pendenteHistorico: null };
+  const resultado = await comContextoConversa(ctx, responder);
+  if (nivelFinal !== "so_pai") tirarVocativoPai(resultado);
+  if (!resultado || resultado.erro ||
+      typeof resultado.resposta !== "string" ||
+      !resultado.resposta.trim())
+    return resultado;
+  const pendente = ctx.pendenteHistorico || {};
+  const gravar = () => comContextoConversa(
+      { ...ctx, gravandoHistorico: true },
+      () => armario.registrarTrocaChat({
+        pergunta: pendente.pergunta ||
+          String(pergunta || "").replace(
+            /^\[citando: "[^"]*"\]\s*/, ""),
+        resposta: resultado.resposta,
+        nivel: nivelFinal,
+        origem: resultado.origem_resposta ||
+          pendente.origem || "chat",
+        pessoa,
+      }));
+  if (resultado.tempos &&
+      resultado.tempos.caminho === "rapido") {
+    // Rapido do WhatsApp: grava em segundo plano, sem
+    // segurar a resposta (velocidade provada do pai).
+    gravar().then((registro) => {
+      resultado.historico_guardado = registro.guardada;
+      resultado.historico_trocas = registro.total;
+    }).catch(() => {
+      resultado.historico_guardado = false;
+    });
+    return resultado;
+  }
+  try {
+    const registro = await gravar();
+    resultado.historico_guardado = registro.guardada;
+    resultado.historico_trocas = registro.total;
+  } catch {
+    resultado.historico_guardado = false;
+  }
+  return resultado;
+}
+const chatAntesComum = module.exports.responderChat;
+const whatsAntesComum = module.exports.responderWhatsAppRapido;
+module.exports = { ...module.exports,
+  responderChat: (armario, pergunta, nivel,
+      historico, foto, anexo) =>
+    comHistoricoLimpo(armario, pergunta, nivel, null,
+      () => chatAntesComum(armario, pergunta,
+        nivel || "publico", historico, foto, anexo)),
+  responderWhatsAppRapido: (armario, pergunta, nivel, canal) =>
+    comHistoricoLimpo(armario, pergunta, nivel, canal,
+      () => whatsAntesComum(armario, pergunta,
+        nivel || "publico", canal)),
 };

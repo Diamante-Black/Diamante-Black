@@ -131,14 +131,16 @@ servidor.listen(0, async () => {
   await whatsapp.receber(evento(COMUM + "@s.whatsapp.net", "oi"));
   await whatsapp.receber(evento("12345@g.us", "oi grupo",
     DONO + "@s.whatsapp.net"));
-  confere("comum e grupo nao recebem resposta (sem flood)",
-    enviadas.length === 0 && whatsapp.contagem.comum === 1 &&
+  confere("comum privado responde, grupo nao",
+    enviadas.length === 1 &&
+    enviadas[0].para === COMUM + "@s.whatsapp.net" &&
+    whatsapp.contagem.comum === 1 &&
     whatsapp.contagem.grupo === 1);
   await whatsapp.receber(
     evento(DONO + "@s.whatsapp.net", "quem e teu criador?"));
   confere("privado do dono responde pelo chat que ja existe",
-    enviadas.length === 1 &&
-    enviadas[0].para === DONO + "@s.whatsapp.net" &&
+    enviadas.length === 2 &&
+    enviadas[1].para === DONO + "@s.whatsapp.net" &&
     enviadas[0].texto.length > 0 &&
     whatsapp.contagem.dono === 1);
 

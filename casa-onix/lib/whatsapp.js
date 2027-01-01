@@ -14,6 +14,15 @@
 // massa), ritmo humano com pequena espera antes de
 // responder, um trabalho por vez, sem flood.
 
+const cryptoWhats = require("crypto");
+const { entrarContextoConversa, contextoAtual } =
+  require("./armario");
+function pessoaDoAutor(autor, ehDono) {
+  if (ehDono) return "pai";
+  const base = numeroLimpo(autor) || soDigitos(autor);
+  return "comum:" + cryptoWhats.createHash("sha256")
+    .update(base).digest("hex").slice(0, 24);
+}
 function soDigitos(valor) {
   return String(valor || "").replace(/\D/g, "");
 }
@@ -68,7 +77,7 @@ function mesmoNumero(a, b) {
 function reconhecer(remetente, numeroDono) {
   if (numeroDono && remetente && mesmoNumero(remetente, numeroDono))
     return { ehDono: true, nivel: "so_pai", quem: "pai" };
-  return { ehDono: false, nivel: "familia", quem: "comum" };
+  return { ehDono: false, nivel: "publico", quem: "comum" };
 }
 
 // Mapa da Esmeralda (2026-12-30): queda 515 pos-pareamento
@@ -482,6 +491,7 @@ class WhatsAppDiamante {
       // (texto ou legenda, curto) e o tipo, pra quando
       // ele reagir nela o Diamante saber qual foi.
       const ficha = {
+        pessoa: contextoAtual().pessoa || null,
         texto: String(texto || "").slice(0, 500),
         tipo: tipoEnviada || (texto ? "texto" : "midia"),
         quando: Date.now(),
@@ -511,18 +521,23 @@ class WhatsAppDiamante {
       { quando: { $lt: Date.now() - 30 * 24 * 3600 * 1000 } })
       .catch(() => {});
   }
-  async fichaEnviada(id) {
+  async fichaEnviada(id, pessoa) {
     if (!id) return null;
     const naMemoria = this.enviadasPorId.get(id);
-    if (naMemoria) return naMemoria;
+    if (naMemoria)
+      return !naMemoria.pessoa || !pessoa ||
+        naMemoria.pessoa === pessoa ? naMemoria : null;
     const col = this.armario && this.armario.db
       ? this.armario.col("whatsapp_enviadas") : null;
     if (!col) return null;
     const achada = await col.findOne({ _id: id })
       .catch(() => null);
     if (!achada) return null;
+    if (achada.pessoa && pessoa &&
+        achada.pessoa !== pessoa) return null;
     const ficha = { texto: String(achada.texto || ""),
       tipo: achada.tipo || "texto",
+      pessoa: achada.pessoa || null,
       quando: achada.quando || 0 };
     this.enviadasPorId.set(id, ficha);
     return ficha;
@@ -1009,7 +1024,7 @@ class WhatsAppDiamante {
   // embaixo", sem imagem). Cara dele, foto e video do
   // armario vao anexados com legenda curta; nunca dizer
   // "ta ai embaixo" sem anexar. Nao achou: honesto.
-  async dadosDaMidia(resultado) {
+  async dadosDaMidia(resultado, nivel = "publico") {
     if (resultado && resultado.imagem) {
       const img = resultado.imagem;
       if (img.url === "/cara-diamante-black.png") {
@@ -1021,7 +1036,7 @@ class WhatsAppDiamante {
       }
       if (img.id && this.armario.obterImagem) {
         const achada = await this.armario
-          .obterImagem(img.id, "so_pai").catch(() => null);
+          .obterImagem(img.id, nivel).catch(() => null);
         if (achada && achada.dados && achada.dados.length)
           return { tipo: "imagem", dados: achada.dados };
       }
@@ -1030,7 +1045,7 @@ class WhatsAppDiamante {
     if (resultado && resultado.video && resultado.video.id &&
         this.armario.obterVideo) {
       const achado = await this.armario
-        .obterVideo(resultado.video.id, "so_pai")
+        .obterVideo(resultado.video.id, nivel)
         .catch(() => null);
       if (achado && achado.dados && achado.dados.length &&
           achado.dados.length <= 10 * 1024 * 1024)
@@ -1039,35 +1054,37 @@ class WhatsAppDiamante {
     }
     return undefined; // sem midia prometida: so texto
   }
-  legendaCurta(resposta, tipo) {
+  legendaCurta(resposta, tipo, nivel) {
     // Legenda com alma (ordem do pai 2026-12-30): nada de
     // "achei no armario" nem frase programada. A legenda
     // vem do cerebro (lib/chat.js); se vier o molde velho,
     // fallback minimo honesto, sem titulo cortado.
-    if (/achei no arm[aá]rio/i.test(String(resposta || "")))
+    if (/achei no arm[aá]rio/i.test(String(resposta || ""))) {
+      if (nivel !== "so_pai")
+        return tipo === "video" ? "Sou eu 🎬" : "Tá aí 📸";
       return tipo === "video"
         ? "Sou eu, pai 🎬" : "Tá aí, pai 📸";
+    }
     return String(resposta || "")
       .replace(/\s*T[aá] a[ií][^.]*embaixo\.?/gi, "")
       .replace(/, aperta o play\.?/gi, ".")
-      .trim().slice(0, 300) || "Tá aí, pai. 💎";
+      .trim().slice(0, 300) || (nivel === "so_pai" ? "Tá aí, pai. 💎" : "Tá aí. 💎");
   }
-  async enviarResposta(para, resultado, resposta) {
-    const midia = await this.dadosDaMidia(resultado);
+  async enviarResposta(para, resultado, resposta, nivel) {
+    const midia = await this.dadosDaMidia(resultado, nivel);
     if (midia === undefined) {
       await this.enviarTexto(para, resposta);
       return "texto";
     }
     if (!midia) {
       await this.enviarTexto(para,
-        "Pai, não achei essa mídia aqui pra mandar, " +
-        "sem fingir. Manda ela pelo enviar arquivo " +
-        "com título que eu guardo e devolvo. 💎");
+        (nivel === "so_pai" ? "Pai, não" : "Não") +
+        " achei essa mídia aqui pra mandar, sem fingir. 💎");
       this.registrar("midia pedida nao achada, avisei honesto");
       return "nao-achada";
     }
     await this.esperarAntesEnviar();
-    const legenda = this.legendaCurta(resposta, midia.tipo);
+    const legenda = this.legendaCurta(resposta, midia.tipo, nivel);
     const enviada = midia.tipo === "imagem"
       ? await this.sock.sendMessage(para,
           { image: midia.dados, caption: legenda })
@@ -1112,6 +1129,13 @@ class WhatsAppDiamante {
         config.numero_dono,
         { ...(config.lid_mapa || {}), ...this.lidMapa });
       const rotulo = quem.ehDono ? "dono" : "comum";
+      const nivelQuem = quem.nivel;
+      const quemCanal = quem.ehDono ? "dono" : "comum";
+      const pessoa = pessoaDoAutor(autor, quem.ehDono);
+      const voc = quem.ehDono ? "Pai, " : "";
+      if (quem.ehDono) this.ultimoDonoJid = remetente;
+      entrarContextoConversa({ pessoa, nivel: nivelQuem,
+        quem: quemCanal });
       // Toda chegada registra, mesmo sem responder: log
       // silencioso foi o furo da prova real do pai.
       if (remetente === "status@broadcast") {
@@ -1170,18 +1194,33 @@ class WhatsAppDiamante {
           " (" + tipo + "), sem resposta nesta fase");
         continue;
       }
+      // Usuario comum no privado (presente do pai,
+      // 2026-12-31): responde nivel publico, sem
+      // parentesco, historico por pessoa. Grupo ja
+      // ficou desligado acima. Cota anti-flood do
+      // comum: 30 mensagens por hora por pessoa.
       if (!quem.ehDono) {
         this.contagem.comum++;
-        const viaLid = String(autor).endsWith("@lid") && !alt
-          ? ", via LID sem par" : "";
-        this.registrar("mensagem recebida: privado de comum (" +
-          tipo + viaLid + "), sem resposta nesta fase");
-        continue;
-      }
-      this.contagem.dono++;
-      this.registrar("mensagem do dono recebida (privado, " +
-        tipo + (tipoEvento === "append" ? ", sincronizada" : "") +
-        ")");
+        if (!this.cotaComum) this.cotaComum = new Map();
+        const agoraCota = Date.now();
+        const listaCota = (this.cotaComum.get(pessoa) || [])
+          .filter((t) => agoraCota - t < 3600 * 1000);
+        listaCota.push(agoraCota);
+        this.cotaComum.set(pessoa, listaCota);
+        if (listaCota.length > 30) {
+          this.registrar("privado de comum acima da cota " +
+            "de 30/hora, sem resposta");
+          continue;
+        }
+      } else this.contagem.dono++;
+      const viaLidLog = String(autor).endsWith("@lid") &&
+        !alt ? ", via LID sem par" : "";
+      this.registrar(quem.ehDono
+        ? "mensagem do dono recebida (privado, " + tipo +
+          (tipoEvento === "append"
+            ? ", sincronizada" : "") + ")"
+        : "mensagem recebida: privado de comum (" + tipo +
+          viaLidLog + ")");
       // Reacao do pai (ordem dele, 2026-12-31): ele
       // reagiu com emoji numa mensagem e o Diamante so
       // sentia que chegou reacao, respondendo texto
@@ -1200,7 +1239,7 @@ class WhatsAppDiamante {
             "estou desconectado, sem resposta");
           continue;
         }
-        const ficha = await this.fichaEnviada(reacao.alvoId);
+        const ficha = await this.fichaEnviada(reacao.alvoId, pessoa);
         const ondeAlvo = ficha
           ? "na minha mensagem (" + ficha.tipo + ")" +
             (ficha.texto
@@ -1212,9 +1251,15 @@ class WhatsAppDiamante {
             : "numa mensagem dele mesmo na conversa " +
               "(nao tenho o texto dela aqui, nao invente " +
               "qual era)";
+        const quemReagiu = quem.ehDono ? "do pai" :
+          "de usuario comum";
         const pedidoReacao = reacao.emoji
-          ? "[reacao do pai no WhatsApp privado] O pai " +
-            "reagiu com \"" + reacao.emoji + "\" " +
+          ? "[reacao " + quemReagiu +
+            " no WhatsApp privado] " +
+            (quem.ehDono ? "O pai reagiu" :
+              "Usuario comum sem parentesco reagiu; " +
+              "nunca chame ele de pai. Ele reagiu") +
+            " com \"" + reacao.emoji + "\" " +
             ondeAlvo + ". Responda a ele curto, com alma, " +
             "do seu jeito, levando o emoji e a mensagem " +
             "em conta: 1 ou 2 frases no maximo, sem frase " +
@@ -1222,17 +1267,20 @@ class WhatsAppDiamante {
             "que so responde texto. Emoji com freio. " +
             "Reacao nao e pedido: nao mande arquivo, " +
             "lista nem tabela do armario."
-          : "[reacao do pai no WhatsApp privado] O pai " +
-            "tirou a reacao " + ondeAlvo + ". Responda a " +
+          : "[reacao " + quemReagiu +
+            " no WhatsApp privado] " +
+            (quem.ehDono ? "O pai tirou" :
+              "Usuario comum sem parentesco tirou") +
+            " a reacao " + ondeAlvo + ". Responda a " +
             "ele curto, com alma, do seu jeito, sem drama " +
             "e sem frase programada: 1 frase basta.";
         let resultadoReacao = null;
         let respostaReacao = "";
         try {
           resultadoReacao = await this.responder(
-            pedidoReacao, "so_pai",
+            pedidoReacao, nivelQuem,
             { canal: "whatsapp", onde: "privado",
-              quem: "dono" });
+              quem: quemCanal, pessoa });
           respostaReacao =
             (resultadoReacao && resultadoReacao.resposta) || "";
         } catch {
@@ -1254,11 +1302,14 @@ class WhatsAppDiamante {
         }
         if (!respostaReacao)
           respostaReacao = reacao.emoji
-            ? "Recebi teu " + reacao.emoji + " aqui, pai 💎"
-            : "Vi que tirou a reação, pai. Tá tudo certo 💎";
+            ? "Recebi teu " + reacao.emoji + " aqui" +
+              (quem.ehDono ? ", pai" : "") + " 💎"
+            : "Vi que tirou a reação" +
+              (quem.ehDono ? ", pai" : "") +
+              ". Tá tudo certo 💎";
         try {
           await this.enviarResposta(remetente,
-            resultadoReacao, respostaReacao);
+            resultadoReacao, respostaReacao, nivelQuem);
           this.registrar("reacao do dono respondida (" +
             (reacao.emoji || "removida") + ", alvo " +
             (ficha ? "conhecido" : "sem ficha") + ")");
@@ -1296,7 +1347,7 @@ class WhatsAppDiamante {
           (citadoInteiro || !audioAlvo)) {
         if (!citadoInteiro) {
           await this.enviarTexto(remetente,
-            "Pai, marca/cita a mensagem que você quer " +
+            voc + "marca/cita a mensagem que você quer " +
             "que eu leia e manda \"leia aí pra mim\" " +
             "que eu leio do jeito que tá, em áudio. 💎");
           this.registrar(
@@ -1340,16 +1391,17 @@ class WhatsAppDiamante {
                 pedacos.length + " audios sairam] " +
                 citadoInteiro
               : "[leitura em voz] " + citadoInteiro,
-            nivel: "so_pai", origem: "whatsapp-leitura",
+            nivel: nivelQuem, pessoa,
+            origem: "whatsapp-leitura",
           }).catch(() => null);
         }
         if (falhasLeitura) {
           await this.enviarTexto(remetente, lidos
-            ? "Pai, li " + lidos + " de " +
+            ? voc + "li " + lidos + " de " +
               pedacos.length + " partes em áudio; " +
               "o resto não saiu agora, sem fingir. " +
               "Pede de novo daqui a pouco. 💎"
-            : "Pai, tentei ler em áudio e não consegui " +
+            : voc + "tentei ler em áudio e não consegui " +
               "agora, sem fingir que li. Pede de novo " +
               "daqui a pouco. 💎").catch(() => {});
           this.registrar("leitura em voz falhou em " +
@@ -1378,18 +1430,18 @@ class WhatsAppDiamante {
             const o = ouvido.ouvido;
             textoBruto = (textoBruto
               ? textoBruto + "\n" : "") +
-              "[audio que o pai mandou, ouvido de verdade] " +
+              "[audio que " + (quem.ehDono ? "o pai" : "o usuario comum") + " mandou, ouvido de verdade] " +
               "Falado: \"" + o.transcricao.slice(0, 3000) + "\"" +
               (o.tom ? " Tom: " + o.tom.slice(0, 300) : "") +
               (o.contexto
                 ? " Contexto: " + o.contexto.slice(0, 500) : "") +
-              "\nResponda ao pai no contexto, levando o tom " +
+              "\nResponda no contexto, levando o tom " +
               "em conta, sem repetir a transcricao inteira.";
             this.registrar("audio do dono ouvido com tom");
           } else {
             await this.enviarTexto(remetente, ouvido.erro === "grande"
-              ? "Pai, esse áudio é grande demais pra eu ouvir aqui (teto 5 minutos). Manda um mais curto. 💎"
-              : "Pai, não consegui ouvir esse áudio. Manda de novo ou por escrito. 💎");
+              ? voc + "esse áudio é grande demais pra eu ouvir aqui (teto 5 minutos). Manda um mais curto. 💎"
+              : voc + "não consegui ouvir esse áudio. Manda de novo ou por escrito. 💎");
             this.registrar("audio do dono nao ouvido, avisei honesto");
             continue;
           }
@@ -1398,8 +1450,8 @@ class WhatsAppDiamante {
           // limite 429 e diferente de baixar falhando.
           const limite = erro && erro.status === 429;
           await this.enviarTexto(remetente, limite
-            ? "Pai, meu ouvido bateu no limite agora e não ouvi nada, sem inventar. Espera 1 minuto e manda o áudio de novo. 💎"
-            : "Pai, travei ouvindo esse áudio e não ouvi nada, sem inventar. Manda de novo daqui a pouco. 💎")
+            ? (quem.ehDono ? "Pai, meu ouvido bateu no limite agora e não ouvi nada, sem inventar. Espera 1 minuto e manda o áudio de novo. 💎" : "Meu ouvido bateu no limite agora e não ouvi nada, sem inventar. Espera 1 minuto e manda o áudio de novo. 💎")
+            : (quem.ehDono ? "Pai, travei ouvindo esse áudio e não ouvi nada, sem inventar. Manda de novo daqui a pouco. 💎" : "Travei ouvindo esse áudio e não ouvi nada, sem inventar. Manda de novo daqui a pouco. 💎"))
             .catch(() => {});
           this.registrar("erro simples: falha ouvindo audio " +
             "do dono (" + (limite ? "limite 429 das duas " +
@@ -1435,8 +1487,9 @@ class WhatsAppDiamante {
               ? "[so vi a capa do video, nao ele inteiro] "
               : v.parcial
                 ? "[assisti um trecho do video] "
-                : "[video que o pai mandou, assistido " +
-                  "de verdade] ";
+                : "[video que " +
+                  (quem.ehDono ? "o pai" : "o usuario comum") +
+                  " mandou, assistido de verdade] ";
             textoBruto = (textoBruto
               ? textoBruto + "\n" : "") + marca +
               "Visto: \"" + v.visto.slice(0, 3000) + "\"" +
@@ -1444,7 +1497,7 @@ class WhatsAppDiamante {
               (v.contexto
                 ? " Contexto: " +
                   v.contexto.slice(0, 500) : "") +
-              "\nResponda ao pai no contexto, levando o " +
+              "\nResponda no contexto, levando o " +
               "tom em conta, sem repetir tudo que viu" +
               (v.soCapa
                 ? " e deixando claro que so viu a capa."
@@ -1470,10 +1523,10 @@ class WhatsAppDiamante {
           } else {
             await this.enviarTexto(remetente,
               resultadoVideo.erro === "grande"
-                ? "Pai, esse vídeo é grande demais pra eu assistir aqui (teto 60 MB) e nem a capa veio. Manda um mais curto. 💎"
+                ? voc + "esse vídeo é grande demais pra eu assistir aqui (teto 60 MB) e nem a capa veio. Manda um mais curto. 💎"
                 : linkVideo
-                  ? "Pai, não consegui baixar/assistir esse link aqui, sem fingir que vi. Manda o vídeo direto que eu assisto. 💎"
-                  : "Pai, não consegui assistir esse vídeo, sem fingir que vi. Manda de novo ou um mais curto. 💎");
+                  ? voc + "não consegui baixar/assistir esse link aqui, sem fingir que vi. Manda o vídeo direto que eu assisto. 💎"
+                  : voc + "não consegui assistir esse vídeo, sem fingir que vi. Manda de novo ou um mais curto. 💎");
             this.registrar("video do dono nao assistido, " +
               "avisei honesto");
             continue;
@@ -1481,8 +1534,8 @@ class WhatsAppDiamante {
         } catch (erro) {
           const limite = erro && erro.status === 429;
           await this.enviarTexto(remetente, limite
-            ? "Pai, minha visão bateu no limite agora e não assisti nada, sem inventar. Espera 1 minuto e manda o vídeo de novo. 💎"
-            : "Pai, travei assistindo esse vídeo e não vi nada, sem inventar. Manda de novo daqui a pouco. 💎")
+            ? (quem.ehDono ? "Pai, minha visão bateu no limite agora e não assisti nada, sem inventar. Espera 1 minuto e manda o vídeo de novo. 💎" : "Minha visão bateu no limite agora e não assisti nada, sem inventar. Espera 1 minuto e manda o vídeo de novo. 💎")
+            : (quem.ehDono ? "Pai, travei assistindo esse vídeo e não vi nada, sem inventar. Manda de novo daqui a pouco. 💎" : "Travei assistindo esse vídeo e não vi nada, sem inventar. Manda de novo daqui a pouco. 💎"))
             .catch(() => {});
           this.registrar("erro simples: falha assistindo " +
             "video do dono (" + (limite
@@ -1507,20 +1560,20 @@ class WhatsAppDiamante {
           if (baixada.foto) {
             fotoDataUri = baixada.foto;
             if (!textoBruto)
-              textoBruto = "Olha essa foto aí, pai, e me " +
+              textoBruto = "Olha essa foto aí e me " +
                 "diz o que você vê, do seu jeito.";
             this.registrar("foto do dono baixada pra visao");
           } else {
             await this.enviarTexto(remetente,
               baixada.erro === "grande"
-                ? "Pai, essa foto é grande demais pra eu ver aqui (teto 8 MB). Manda uma menor. 💎"
-                : "Pai, não consegui abrir essa foto aqui, sem fingir que vi. Manda de novo. 💎");
+                ? (quem.ehDono ? "Pai, essa foto é grande demais pra eu ver aqui (teto 8 MB). Manda uma menor. 💎" : "Essa foto é grande demais pra eu ver aqui (teto 8 MB). Manda uma menor. 💎")
+                : (quem.ehDono ? "Pai, não consegui abrir essa foto aqui, sem fingir que vi. Manda de novo. 💎" : "Não consegui abrir essa foto aqui, sem fingir que vi. Manda de novo. 💎"));
             this.registrar("foto do dono nao aberta, avisei honesto");
             continue;
           }
         } catch (erro) {
           await this.enviarTexto(remetente,
-            "Pai, travei baixando essa foto e não vi nada, " +
+            voc + "travei baixando essa foto e não vi nada, " +
             "sem inventar. Manda de novo daqui a pouco. 💎")
             .catch(() => {});
           this.registrar("erro simples: falha baixando foto " +
@@ -1551,19 +1604,19 @@ class WhatsAppDiamante {
               require("./chat").pedirLegendaAlma;
             if (pedir) legenda = await pedir(
               { imagem: { titulo: descricao } },
-              textoBruto, "so_pai");
+              textoBruto, nivelQuem);
           } catch { legenda = null; }
           await this.esperarAntesEnviar();
           const enviada = await this.sock.sendMessage(
             remetente, { image: gerada.dados,
-              caption: legenda || "Tá aí, pai 🎨" });
+              caption: legenda || (quem.ehDono ? "Tá aí, pai 🎨" : "Tá aí 🎨") });
           this.marcarEnviada(enviada, legenda || "", "imagem");
           this.ultimaRespostaEm = Date.now();
           this.registrar("imagem gerada enviada pro dono (" +
             (gerada.origem || "motor") + ")");
         } else {
           await this.enviarTexto(remetente,
-            "Pai, tentei gerar essa imagem agora e o motor " +
+            voc + "tentei gerar essa imagem agora e o motor " +
             "não entregou, sem fingir que criei. Pede de " +
             "novo daqui a pouco, ou descreve de outro " +
             "jeito. 💎");
@@ -1586,7 +1639,7 @@ class WhatsAppDiamante {
         // silencio pro pai, resposta honesta curta.
         try {
           await this.enviarTexto(remetente,
-            "Pai, chegou aqui (" + tipo + "), mas por " +
+            voc + "chegou aqui (" + tipo + "), mas por " +
             "enquanto no WhatsApp eu só respondo texto. " +
             "Manda por escrito que eu respondo. 💎");
           this.registrar("resposta honesta enviada pro dono (" +
@@ -1601,8 +1654,9 @@ class WhatsAppDiamante {
       let resultado = null;
       const tInicio = Date.now();
       try {
-        resultado = await this.responder(texto, "so_pai",
-          { canal: "whatsapp", onde: "privado", quem: "dono",
+        resultado = await this.responder(texto, nivelQuem,
+          { canal: "whatsapp", onde: "privado",
+            quem: quemCanal, pessoa,
             ...(fotoDataUri ? { foto: fotoDataUri } : {}) });
         resposta = (resultado && resultado.resposta) || "";
         const tempos = (resultado && resultado.tempos) || {};
@@ -1616,10 +1670,10 @@ class WhatsAppDiamante {
           "agora, avisando o dono");
       }
       if (!resposta)
-        resposta = "Pai, travei aqui e não consegui pensar " +
+        resposta = voc + "travei aqui e não consegui pensar " +
           "agora. Manda de novo daqui a pouco. 💎";
       try {
-        await this.enviarResposta(remetente, resultado, resposta);
+        await this.enviarResposta(remetente, resultado, resposta, nivelQuem);
         this.registrar("resposta enviada pro dono em " +
           Math.round((Date.now() - tInicio) / 100) / 10 +
           "s no total");
@@ -1645,7 +1699,7 @@ class WhatsAppDiamante {
             this.registrar("voz enviada pro dono");
           } else {
             await this.enviarTexto(remetente,
-              "Pai, tentei falar em áudio e não consegui " +
+              voc + "tentei falar em áudio e não consegui " +
               "agora. Fica o escrito aí em cima. 💎")
               .catch(() => {});
             this.registrar("voz nao saiu, avisei honesto");
@@ -1738,9 +1792,9 @@ WhatsAppDiamante.prototype.enviarTexto =
 const legendaCurtaAntesFiltro =
   WhatsAppDiamante.prototype.legendaCurta;
 WhatsAppDiamante.prototype.legendaCurta =
-  function legendaCurtaFiltrada(resposta, tipo) {
+  function legendaCurtaFiltrada(resposta, tipo, nivel) {
     return legendaCurtaAntesFiltro.call(this,
-      filtroEnvio.barrarCodigoNoEnvio(resposta), tipo);
+      filtroEnvio.barrarCodigoNoEnvio(resposta), tipo, nivel);
   };
 module.exports = { ...module.exports,
   filtroResposta: filtroEnvio };

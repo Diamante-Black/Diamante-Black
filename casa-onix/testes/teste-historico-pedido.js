@@ -61,7 +61,7 @@ const COMUM = "5571900000003";
   const outroNivel = await responderWhatsAppRapido(armario,
     "manda seu historico", "familia");
   confere("historico do pai nao vaza pra outro nivel",
-    /só do pai/.test(outroNivel.resposta) &&
+    !/quantos livros/.test(outroNivel.resposta) &&
     !outroNivel.resposta.includes("quantos livros"));
 
   // WhatsApp com motor falso: dono, protocolo, grupo.
@@ -145,8 +145,8 @@ const COMUM = "5571900000003";
     { id: "grupo-1", participant: DONO + "@s.whatsapp.net" }));
   await whats.receber(evento(COMUM + "@s.whatsapp.net",
     "manda seu historico", { id: "comum-1" }));
-  confere("grupo e comum seguem sem resposta nesta fase",
-    enviadas.length === 3 &&
+  confere("grupo sem resposta, comum privado responde",
+    enviadas.length === 4 &&
     whats.logs.join("\n")
       .includes("grupo do dono (texto), sem resposta"));
 

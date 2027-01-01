@@ -160,8 +160,8 @@ const base = (message, extra = {}) => ({
       message: { imageMessage: { caption: "ve isso",
         mimetype: "image/jpeg", fileLength: 100 } },
     }] });
-    confere("grupo/comum sem resposta nesta fase",
-      enviadas.length === 0 && chamadas.length === 0 &&
+    confere("grupo sem gerar, comum foto vista",
+      enviadas.length >= 1 && chamadas.length >= 1 &&
       gerou === 0);
   }
   // Motor: Gemini falsa devolve imagem; erro nas duas
