@@ -135,6 +135,15 @@ class WhatsAppDiamante {
     this.ackStatus = false;
     this.esperaSequenciaMs = opcoes.esperaSequenciaMs !== undefined
       ? opcoes.esperaSequenciaMs : 6000;
+    // Teto de espera do comum (prova real 2026-12-31
+    // 22:13): esposa mandou "oi" e ficou no silencio.
+    // Cerebro da Casa dormindo segura ate 3 tentativas
+    // de 120s e a fila serial trava junto; comum nao
+    // pode esperar minutos sem nem um "pera". Teto so
+    // pro comum: passou, responde honesto curto e a
+    // fila anda. Pai intacto, sem teto novo.
+    this.tetoComumMs = opcoes.tetoComumMs !== undefined
+      ? opcoes.tetoComumMs : 45000;
     this.ultimaRespostaEm = 0;
     this.aviso = "";
     this.quedas408 = 0;
@@ -1104,12 +1113,36 @@ class WhatsAppDiamante {
     if (!carimbo) return false;
     return Date.now() - carimbo * 1000 < 10 * 60 * 1000;
   }
+  // Cerebro com teto so pro comum: passou do teto,
+  // devolve null e quem chamou responde honesto curto
+  // na hora, sem travar a fila. Resultado atrasado e
+  // descartado (nunca manda duas respostas). Dono sem
+  // teto novo: caminho do pai intacto.
+  async responderComTeto(texto, nivel, contexto, ehDono) {
+    const chamada = this.responder(texto, nivel, contexto);
+    if (ehDono || !this.tetoComumMs) return chamada;
+    let relogio;
+    const teto = new Promise((resolve) => {
+      relogio = setTimeout(() => resolve(null),
+        this.tetoComumMs);
+    });
+    try {
+      const resultado = await Promise.race([chamada, teto]);
+      if (resultado === null) {
+        chamada.catch(() => {});
+        this.registrar("comum: cerebro passou do teto de " +
+          Math.round(this.tetoComumMs / 1000) +
+          "s, respondendo honesto curto sem travar a fila");
+      }
+      return resultado;
+    } finally { clearTimeout(relogio); }
+  }
   async receberUm(evento) {
     const config = await this.lerConfig();
     const tipoEvento = (evento && evento.type) || "notify";
     for (const msg of (evento && evento.messages) || []) {
       const chave = (msg && msg.key) || {};
-      const remetente = chave.remoteJid || "";
+      let remetente = chave.remoteJid || "";
       const ehGrupo = remetente.endsWith("@g.us");
       const onde = ehGrupo ? "grupo" : "privado";
       const tipo = this.tipoDaMensagem(msg);
@@ -1134,6 +1167,17 @@ class WhatsAppDiamante {
       const pessoa = pessoaDoAutor(autor, quem.ehDono);
       const voc = quem.ehDono ? "Pai, " : "";
       if (quem.ehDono) this.ultimoDonoJid = remetente;
+      // Comum novo chega por LID (Baileys 7): com o par
+      // numero na mao (alt), responde pelo numero, que
+      // e o caminho provado de entrega. Dono nao muda:
+      // o caminho dele ja esta provado do jeito que ta.
+      if (!quem.ehDono && !ehGrupo &&
+          String(remetente).endsWith("@lid") && alt &&
+          String(alt).endsWith("@s.whatsapp.net")) {
+        remetente = alt;
+        this.registrar("comum via LID com par: " +
+          "respondendo pelo numero");
+      }
       entrarContextoConversa({ pessoa, nivel: nivelQuem,
         quem: quemCanal });
       // Toda chegada registra, mesmo sem responder: log
@@ -1277,10 +1321,10 @@ class WhatsAppDiamante {
         let resultadoReacao = null;
         let respostaReacao = "";
         try {
-          resultadoReacao = await this.responder(
+          resultadoReacao = await this.responderComTeto(
             pedidoReacao, nivelQuem,
             { canal: "whatsapp", onde: "privado",
-              quem: quemCanal, pessoa });
+              quem: quemCanal, pessoa }, quem.ehDono);
           respostaReacao =
             (resultadoReacao && resultadoReacao.resposta) || "";
         } catch {
@@ -1654,10 +1698,12 @@ class WhatsAppDiamante {
       let resultado = null;
       const tInicio = Date.now();
       try {
-        resultado = await this.responder(texto, nivelQuem,
+        resultado = await this.responderComTeto(
+          texto, nivelQuem,
           { canal: "whatsapp", onde: "privado",
             quem: quemCanal, pessoa,
-            ...(fotoDataUri ? { foto: fotoDataUri } : {}) });
+            ...(fotoDataUri ? { foto: fotoDataUri } : {}) },
+          quem.ehDono);
         resposta = (resultado && resultado.resposta) || "";
         const tempos = (resultado && resultado.tempos) || {};
         this.registrar("tempos: busca " +
