@@ -986,7 +986,7 @@ async function geminiOuvindo(partes) {
   const tetoTentativa =
     ouvidoNumero("GEMINI_OUVIDO_TETO_MS", 20000);
   const esperaSegunda =
-    ouvidoNumero("GEMINI_OUVIDO_SEGUNDA_MS", 1);
+    ouvidoNumero("GEMINI_OUVIDO_SEGUNDA_MS", 6000);
   const tetoTotal =
     ouvidoNumero("GEMINI_OUVIDO_TOTAL_MS", 45000);
   const modelo = modeloTexto();
@@ -997,7 +997,7 @@ async function geminiOuvindo(partes) {
   // Uma rodada: chaves em escada. A proxima entra se a
   // anterior falhar OU demorar alem da espera; a
   // primeira resposta boa vence e cancela as outras.
-  const rodada = () => new Promise((resolve, reject) => {
+  const rodada = (vez) => new Promise((resolve, reject) => {
     let lancadas = 0, encerradas = 0, vencida = false;
     const controles = [];
     const relogios = [];
@@ -1061,21 +1061,34 @@ async function geminiOuvindo(partes) {
                 dados.resposta)
               texto = String(dados.resposta);
           } else {
+            const ouvidoRapido = require("./ouvido-rapido");
+            const modeloDele = ouvidoRapido.modeloOuvido(
+              i, vez, modelo);
             r = await fetch(
               "https://generativelanguage.googleapis.com" +
-              "/v1beta/models/" + modelo + ":generateContent",
+              "/v1beta/models/" + modeloDele +
+              ":generateContent",
               { method: "POST", signal: controle.signal,
                 headers: { "content-type": "application/json",
                   "x-goog-api-key": infos[i].valor },
                 body: JSON.stringify(
-                  { contents: [{ parts: partes }] }) });
+                  ouvidoRapido.corpoOuvido(partes)) });
             dados = await r.json().catch(() => ({}));
-            await registrarUso(armarioAtual, i, modelo,
+            await registrarUso(armarioAtual, i, modeloDele,
               r.status);
             if (r.ok) texto = textoDe(dados);
           }
           if (vencida) return;
-          if (r.ok && texto) {
+          // "Nao consegui ouvir" e falha, nao vitoria
+          // (Claude): nao cancela as outras. Casa so
+          // conta no formato FALADO: quando o pedido
+          // pede esse formato.
+          const exigeFalado = partes.some((x) =>
+            /FALADO:/.test(x.text || ""));
+          const vale = r.ok &&
+            require("./ouvido-rapido").ouvidoVale(texto,
+              { ehCasa, exigeFalado });
+          if (vale) {
             vencida = true;
             limpar();
             controles.forEach((c, j) => {
@@ -1084,17 +1097,27 @@ async function geminiOuvindo(partes) {
             resolve(texto);
             return;
           }
-          const erro = new Error(ehCasa
+          const naoOuviu = r.ok && texto &&
+            /^n[aã]o consegui ouvir/i.test(
+              String(texto).trim());
+          const erro = new Error(naoOuviu
+            ? "nao consegui ouvir"
+            : ehCasa
             ? (r.ok ? "Casa nao confirmou audio"
               : "Casa respondeu " + r.status)
+            : r.ok ? "nao consegui ouvir"
             : "Gemini respondeu " + r.status);
-          erro.status = r.ok ? 400 : r.status;
+          // Nao-ouviu e passageiro: proxima chave e
+          // segunda rodada ainda tentam.
+          erro.status = r.ok ? 503 : r.status;
           erro.chave_indice = i;
           falhou(erro);
         } catch (erro) {
           if (vencida) return; // cancelada: outro ganhou
           if (!ehCasa)
-            await registrarUso(armarioAtual, i, modelo, null);
+            await registrarUso(armarioAtual, i,
+              require("./ouvido-rapido").modeloOuvido(
+                i, vez, modelo), null);
           const e = new Error(erro.name === "AbortError"
             ? "Gemini demorou demais"
             : "sem falar com a Gemini");
@@ -1108,23 +1131,21 @@ async function geminiOuvindo(partes) {
 
   for (let vez = 0; vez < 2; vez++) {
     if (vez > 0) {
-      const espera = Number(process.env.GEMINI_RETRY_MS) ||
-        3000;
+      const espera = Math.min(
+        Number(process.env.GEMINI_RETRY_MS) || 3000,
+        /demorou demais/.test(ultimo.message) ? 500 : 3000);
       if (restante() <= espera) break;
       await new Promise((r) => setTimeout(r, espera));
     }
     try {
-      return await rodada();
+      return await rodada(vez);
     } catch (erro) {
       ultimo = erro;
       const passageiro = !erro.status ||
         [429, 500, 502, 503, 504].includes(erro.status);
-      // Demora nas duas em paralelo ja consumiu o tempo:
-      // nao repete rodada, senao a fila fica presa.
-      if (!passageiro ||
-          restante() <= (Number(process.env.GEMINI_RETRY_MS) ||
-            3000) + 50 ||
-          /demorou demais/.test(ultimo.message))
+      // Demora nao desiste aos 20s: segunda rodada troca
+      // os modelos e usa o que sobrou dos 45s do pai.
+      if (!passageiro || restante() <= tetoTotal * 0.35)
         throw ultimo;
     }
   }
