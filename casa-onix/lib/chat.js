@@ -3693,3 +3693,11 @@ module.exports = { ...module.exports,
       () => whatsAntesComum(armario, pergunta,
         nivel || "publico", canal)),
 };
+
+// Pessoa comum: tratamento num arquivo so.
+const { paraComum } = require("./cliente-comum");
+module.exports = { ...module.exports,
+  responderChat: paraComum(module.exports.responderChat),
+  responderWhatsAppRapido:
+    paraComum(module.exports.responderWhatsAppRapido),
+};
