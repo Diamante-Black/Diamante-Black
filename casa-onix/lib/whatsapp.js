@@ -1844,3 +1844,82 @@ WhatsAppDiamante.prototype.legendaCurta =
   };
 module.exports = { ...module.exports,
   filtroResposta: filtroEnvio };
+
+// =================================================
+// Medidor de tempos (recado da Turquesa, 2027-01-02):
+// so medir da chegada ate o envio, sem mudar nada do
+// comportamento. Log so numeros no Render, pra achar
+// onde vao os ~37s que busca+cerebro nao explicam.
+// Codigo mora em lib/medidor-tempos.js; aqui so chama.
+// =================================================
+const medidorTempos = require("./medidor-tempos");
+const receberUmAntesMedidor =
+  WhatsAppDiamante.prototype.receberUm;
+WhatsAppDiamante.prototype.receber = function (evento) {
+  const medidor = medidorTempos.criarMedidor();
+  this.fila = this.fila.then(async () => {
+    medidor.somar("fila_ms",
+      medidor.fim().total_ms);
+    this._medidorAtual = medidor;
+    try {
+      await receberUmAntesMedidor.call(this, evento);
+    } finally {
+      this._medidorAtual = null;
+      if (medidor.tem("responder_ms") ||
+          medidor.tem("envio_ms"))
+        medidorTempos.registrarLinha(
+          { rota: "whatsapp", ...medidor.fim() });
+    }
+  }).catch(() => this.registrar(
+    "erro simples: falha ao tratar mensagem recebida"));
+  return this.fila;
+};
+const responderAntesMedidor =
+  WhatsAppDiamante.prototype.responderComTeto;
+WhatsAppDiamante.prototype.responderComTeto =
+  async function (...args) {
+    const inicio = Date.now();
+    const resultado =
+      await responderAntesMedidor.apply(this, args);
+    const medidor = this._medidorAtual;
+    if (medidor) {
+      const tempos = (resultado && resultado.tempos) || {};
+      medidor.somar("responder_ms", Date.now() - inicio);
+      medidor.somar("busca_ms", tempos.busca_ms);
+      medidor.somar("cerebro_ms", tempos.cerebro_ms);
+      medidor.marcar(args[1], tempos.caminho);
+    }
+    return resultado;
+  };
+const enviarRespostaAntesMedidor =
+  WhatsAppDiamante.prototype.enviarResposta;
+WhatsAppDiamante.prototype.enviarResposta =
+  async function (...args) {
+    const inicio = Date.now();
+    this._dentroEnvioResposta = true;
+    try {
+      return await enviarRespostaAntesMedidor
+        .apply(this, args);
+    } finally {
+      this._dentroEnvioResposta = false;
+      if (this._medidorAtual) this._medidorAtual
+        .somar("envio_ms", Date.now() - inicio);
+    }
+  };
+const enviarTextoAntesMedidor =
+  WhatsAppDiamante.prototype.enviarTexto;
+WhatsAppDiamante.prototype.enviarTexto =
+  async function (...args) {
+    const inicio = Date.now();
+    try {
+      return await enviarTextoAntesMedidor
+        .apply(this, args);
+    } finally {
+      if (this._medidorAtual &&
+          !this._dentroEnvioResposta)
+        this._medidorAtual
+          .somar("envio_ms", Date.now() - inicio);
+    }
+  };
+module.exports = { ...module.exports,
+  medidorTempos };

@@ -16,6 +16,9 @@ const { WhatsAppDiamante } = require("./lib/whatsapp");
 // RAG do irmao (2026-12-30, pacote sobre 879273d):
 // Gemini bibliotecaria organizando os armarios.
 const rag = require("./lib/rag");
+// Medidor de tempos (Turquesa, 2027-01-02): so mede as
+// rotas que a Casa chama, so numeros no log.
+const { medirRota } = require("./lib/medidor-tempos");
 const armario = new Armario();
 const whatsapp = new WhatsAppDiamante(
   armario,
@@ -222,8 +225,10 @@ const servidor = http.createServer(async (req, res) => {
         return responder(res, 401, { erro: "sem chave" });
       const corpo = await lerCorpo(req);
       const nivel = nivelPedido(req, corpo.nivel);
-      const resultado = await armario.buscarComImagem(
-        corpo.pergunta || "", nivel, corpo.limite);
+      const resultado = await medirRota("buscar", nivel,
+        () => armario.buscarComImagem(
+          corpo.pergunta || "", nivel, corpo.limite),
+        (r) => (r.achados || []).length);
       return responder(res, 200, resultado);
     }
     if (req.method === "GET" && url.pathname === "/documentos") {
@@ -233,9 +238,11 @@ const servidor = http.createServer(async (req, res) => {
         req.headers["x-diamante-nivel"];
       const nivel = ehAdmin(req) && !informado
         ? null : nivelPedido(req, informado);
-      return responder(res, 200, {
-        documentos: await armario.documentosFiltrados(nivel),
-      });
+      const documentos = await medirRota("documentos",
+        nivel || "so_pai",
+        () => armario.documentosFiltrados(nivel),
+        (d) => d.length);
+      return responder(res, 200, { documentos });
     }
     if (req.method === "GET" && url.pathname === "/estado") {
       if (!ehAdmin(req) && !ehLigacao(req))
