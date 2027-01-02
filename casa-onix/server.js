@@ -21,6 +21,7 @@ const rag = require("./lib/rag");
 const { medirRota } = require("./lib/medidor-tempos");
 require("./lib/rede-leve"); // treino so baixa quando ha novo
 const armario = new Armario();
+require("./lib/prontidao").aquecer(armario); // le uma vez, fica pronto
 const whatsapp = new WhatsAppDiamante(
   armario,
   (texto, nivel, contexto) =>
