@@ -24,6 +24,7 @@ const armario = new Armario();
 require("./lib/prontidao").aquecer(armario); // le uma vez, fica pronto
 require("./lib/busca-inteira"); // /buscar olha o armario todo
 require("./lib/medidor-banco"); // anota consulta lenta
+require("./lib/medidor-rede"); // anota chamada externa lenta
 const whatsapp = new WhatsAppDiamante(
   armario,
   (texto, nivel, contexto) =>
