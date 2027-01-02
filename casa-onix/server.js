@@ -19,6 +19,7 @@ const rag = require("./lib/rag");
 // Medidor de tempos (Turquesa, 2027-01-02): so mede as
 // rotas que a Casa chama, so numeros no log.
 const { medirRota } = require("./lib/medidor-tempos");
+require("./lib/rede-leve"); // treino so baixa quando ha novo
 const armario = new Armario();
 const whatsapp = new WhatsAppDiamante(
   armario,
