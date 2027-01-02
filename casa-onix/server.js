@@ -548,7 +548,9 @@ if (require.main === module) {
       // O relogio de 30s so religa a fila se conteudo
       // novo entrou depois de finalizada.
       rag.iniciarFundo(armario);
-      setInterval(() => rag.iniciarFundo(armario), 30000);
+      // A rodada le o banco inteiro: 5 min basta.
+      setInterval(() => rag.iniciarFundo(armario),
+        Number(process.env.FUNDO_INTERVALO_MS) || 300000);
     }))
     .catch((erro) => {
       console.error("banco nao ligou:", erro.message);
