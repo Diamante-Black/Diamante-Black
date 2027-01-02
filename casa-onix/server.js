@@ -22,6 +22,8 @@ const { medirRota } = require("./lib/medidor-tempos");
 require("./lib/rede-leve"); // treino so baixa quando ha novo
 const armario = new Armario();
 require("./lib/prontidao").aquecer(armario); // le uma vez, fica pronto
+require("./lib/busca-inteira"); // /buscar olha o armario todo
+require("./lib/medidor-banco"); // anota consulta lenta
 const whatsapp = new WhatsAppDiamante(
   armario,
   (texto, nivel, contexto) =>
